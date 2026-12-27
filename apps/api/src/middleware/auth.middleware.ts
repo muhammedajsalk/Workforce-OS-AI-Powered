@@ -32,7 +32,9 @@ export async function authenticate(
       throw new AppError('Invalid access token', 401, 'INVALID_TOKEN');
     }
 
-    const user = await User.findById(decoded.sub).select('email role isActive');
+    const user = await User.findById(decoded.sub).select(
+      'email role isActive employeeId departmentId',
+    );
     if (!user || !user.isActive) {
       throw new AppError('User account is inactive or not found', 401, 'UNAUTHORIZED');
     }
@@ -41,6 +43,8 @@ export async function authenticate(
       id: user._id.toString(),
       email: user.email,
       role: user.role,
+      employeeId: user.employeeId?.toString(),
+      departmentId: user.departmentId?.toString(),
     };
 
     next();

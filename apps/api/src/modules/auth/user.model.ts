@@ -6,6 +6,8 @@ export interface IUser extends Document {
   email: string;
   passwordHash: string;
   role: UserRole;
+  employeeId?: mongoose.Types.ObjectId;
+  departmentId?: mongoose.Types.ObjectId;
   isActive: boolean;
   refreshTokenHash?: string | null;
   lastLoginAt?: Date;
@@ -32,6 +34,14 @@ const userSchema = new Schema<IUser>(
       enum: ['admin', 'hr_manager', 'department_manager', 'employee'],
       default: 'employee',
       required: true,
+    },
+    employeeId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Employee',
+    },
+    departmentId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Department',
     },
     isActive: {
       type: Boolean,
