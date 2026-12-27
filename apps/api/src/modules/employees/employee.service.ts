@@ -71,14 +71,16 @@ export async function listEmployees(query: ListEmployeesQuery, user: AuthUser) {
     ];
   }
 
-  const skip = (query.page - 1) * query.limit;
+  const page = Number(query.page) || 1;
+  const limit = Number(query.limit) || 20;
+  const skip = (page - 1) * limit;
 
   const [items, total] = await Promise.all([
     prisma.employee.findMany({
       where,
       orderBy: { createdAt: 'desc' },
       skip,
-      take: query.limit,
+      take: limit,
     }),
     prisma.employee.count({ where }),
   ]);
@@ -86,10 +88,10 @@ export async function listEmployees(query: ListEmployeesQuery, user: AuthUser) {
   return {
     items,
     pagination: {
-      page: query.page,
-      limit: query.limit,
+      page,
+      limit,
       total,
-      totalPages: Math.ceil(total / query.limit) || 1,
+      totalPages: Math.ceil(total / limit) || 1,
     },
   };
 }
