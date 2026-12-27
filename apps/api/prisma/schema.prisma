@@ -40,10 +40,29 @@ model User {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  employee Employee?
+  employee   Employee?
+  department Department? @relation("UserDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
+  managedDepartments Department[] @relation("DepartmentManager")
 
   @@index([role])
   @@index([departmentId])
+}
+
+model Department {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  code        String   @unique
+  description String?
+  managerId   String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  manager   User?      @relation("DepartmentManager", fields: [managerId], references: [id], onDelete: SetNull)
+  users     User[]     @relation("UserDepartment")
+  employees Employee[]
+
+  @@index([managerId])
 }
 
 model Employee {
@@ -62,7 +81,8 @@ model Employee {
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
-  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user       User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
 
   @@index([departmentId])
   @@index([status])
