@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/layout/AppShell';
 import { useLogoutMutation } from '@/features/auth/auth.api';
 import { AdminDashboard } from '@/features/dashboard/AdminDashboard';
+import { DepartmentManagerDashboard } from '@/features/dashboard/DepartmentManagerDashboard';
 import { HrDashboard } from '@/features/dashboard/HrDashboard';
 import { useAppSelector } from '@/store/hooks';
 
@@ -30,7 +31,12 @@ export default function HomePage() {
     router.replace('/login');
   }
 
-  const pageTitle = user.role === 'hr_manager' ? 'HR Manager Dashboard' : 'Admin Dashboard';
+  const pageTitle =
+    user.role === 'hr_manager'
+      ? 'HR Manager Dashboard'
+      : user.role === 'department_manager'
+        ? 'Department Manager Dashboard'
+        : 'Admin Dashboard';
 
   return (
     <AppShell
@@ -39,7 +45,13 @@ export default function HomePage() {
       pageTitle={pageTitle}
       onLogout={handleLogout}
     >
-      {user.role === 'hr_manager' ? <HrDashboard /> : <AdminDashboard />}
+      {user.role === 'hr_manager' ? (
+        <HrDashboard />
+      ) : user.role === 'department_manager' ? (
+        <DepartmentManagerDashboard />
+      ) : (
+        <AdminDashboard />
+      )}
     </AppShell>
   );
 }

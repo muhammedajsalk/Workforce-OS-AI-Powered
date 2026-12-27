@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "seed:admin": "tsx src/scripts/seed-admin.ts",
-    "seed:hr": "tsx src/scripts/seed-hr.ts"
+    "seed:hr": "tsx src/scripts/seed-hr.ts",
+    "seed:manager": "tsx src/scripts/seed-manager.ts"
   },
   "keywords": [],
   "author": "",
