@@ -2,6 +2,7 @@ import { baseApi } from '@/store/api';
 
 export type EmploymentType = 'full_time' | 'part_time' | 'contract' | 'intern';
 export type EmployeeStatus = 'active' | 'on_leave' | 'suspended' | 'terminated';
+export type EmployeeRole = 'admin' | 'hr_manager' | 'department_manager' | 'employee';
 
 export interface EmployeeRecord {
   id: string;
@@ -16,12 +17,14 @@ export interface EmployeeRecord {
   status: EmployeeStatus;
   hireDate: string;
   userId?: string | null;
+  user?: { id: string; role: EmployeeRole } | null;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface ListEmployeesParams {
   search?: string;
+  departmentId?: string;
   status?: EmployeeStatus | '';
   employmentType?: EmploymentType | '';
   page?: number;
@@ -55,6 +58,7 @@ export interface CreateEmployeePayload {
   employmentType: EmploymentType;
   status: EmployeeStatus;
   hireDate: string;
+  role?: EmployeeRole;
 }
 
 export type UpdateEmployeePayload = Partial<CreateEmployeePayload>;
@@ -68,6 +72,7 @@ export const employeesApi = baseApi.injectEndpoints({
       query: (params) => {
         const searchParams = new URLSearchParams();
         if (params.search) searchParams.set('search', params.search);
+        if (params.departmentId) searchParams.set('departmentId', params.departmentId);
         if (params.status) searchParams.set('status', params.status);
         if (params.employmentType) searchParams.set('employmentType', params.employmentType);
         if (params.page) searchParams.set('page', String(params.page));

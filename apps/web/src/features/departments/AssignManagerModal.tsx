@@ -88,8 +88,9 @@ export function AssignManagerModal({
                 const isCurrentManager = Boolean(
                   emp.userId && department.managerId && emp.userId === department.managerId,
                 );
-                const inDepartment = Boolean(emp.departmentId);
-                const isEligible = hasUser && !isCurrentManager && !inDepartment;
+                const inOtherDept = Boolean(emp.departmentId && emp.departmentId !== department.id);
+                const isAlreadyManager = emp.user?.role === 'department_manager' && !isCurrentManager;
+                const isEligible = hasUser && !isCurrentManager && !inOtherDept && !isAlreadyManager;
                 return (
                   <label
                     key={emp.id}
@@ -115,9 +116,11 @@ export function AssignManagerModal({
                           ? ' (No linked user account)'
                           : isCurrentManager
                             ? ' (Already manager of this department)'
-                            : inDepartment
-                              ? ' (Remove from current department first)'
-                              : ''}
+                            : isAlreadyManager
+                              ? ' (Already managing another department)'
+                              : inOtherDept
+                                ? ' (Remove from current department first)'
+                                : ''}
                       </p>
                     </div>
                   </label>

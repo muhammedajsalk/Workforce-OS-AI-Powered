@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const idSchema = z.string().min(1, 'Invalid ID');
+const roleSchema = z.enum(['admin', 'hr_manager', 'department_manager', 'employee']);
 
 export const employeeIdParamSchema = z.object({
   id: idSchema,
@@ -17,6 +18,7 @@ export const createEmployeeSchema = z.object({
   employmentType: z.enum(['full_time', 'part_time', 'contract', 'intern']).default('full_time'),
   status: z.enum(['active', 'on_leave', 'suspended', 'terminated']).default('active'),
   hireDate: z.coerce.date(),
+  role: roleSchema.optional(),
   userId: idSchema.optional(),
   password: z.string().min(8).max(100).optional(),
 });

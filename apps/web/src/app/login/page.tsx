@@ -25,8 +25,12 @@ export default function LoginPage() {
     }
 
     try {
-      await login({ email: trimmedEmail, password }).unwrap();
-      router.push('/');
+      const result = await login({ email: trimmedEmail, password }).unwrap();
+      if (result.user.mustChangePassword) {
+        router.push('/change-password');
+      } else {
+        router.push('/');
+      }
     } catch (error) {
       const apiErr = error as { data?: { error?: { message?: string }; message?: string } };
       setErrorMessage(

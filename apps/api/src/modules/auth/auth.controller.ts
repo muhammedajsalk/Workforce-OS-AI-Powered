@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { env } from '../../config/env.js';
-import { LoginInput } from './auth.schema.js';
-import { loginUser, logoutUser, refreshSession } from './auth.service.js';
+import { ChangePasswordInput, LoginInput } from './auth.schema.js';
+import { changePassword, loginUser, logoutUser, refreshSession } from './auth.service.js';
 
 const REFRESH_COOKIE_NAME = 'refreshToken';
 
@@ -68,6 +68,22 @@ export async function logoutController(
     res.status(200).json({
       success: true,
       message: 'Logged out successfully',
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function changePasswordController(
+  req: Request<unknown, unknown, ChangePasswordInput>,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    await changePassword(req.user!.id, req.body.currentPassword, req.body.newPassword);
+    res.status(200).json({
+      success: true,
+      message: 'Password updated successfully',
     });
   } catch (error) {
     next(error);

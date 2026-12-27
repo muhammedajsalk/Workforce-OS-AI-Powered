@@ -6,6 +6,7 @@ vi.mock('../../../config/database.js', () => ({
   prisma: {
     user: {
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
       update: vi.fn(),
       updateMany: vi.fn(),
     },
@@ -14,6 +15,7 @@ vi.mock('../../../config/database.js', () => ({
       findMany: vi.fn(),
       count: vi.fn(),
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
     },
@@ -94,6 +96,7 @@ describe('Department Routes', () => {
       } as never);
 
     vi.mocked(prisma.department.findUnique).mockResolvedValue({ id: DEPT_ID } as never);
+    vi.mocked(prisma.department.findFirst).mockResolvedValue(null);
     vi.mocked(prisma.department.update).mockResolvedValue({
       id: DEPT_ID,
       managerId: MANAGER_ID,
@@ -108,7 +111,7 @@ describe('Department Routes', () => {
     expect(res.status).toBe(200);
     expect(prisma.user.update).toHaveBeenCalledWith({
       where: { id: MANAGER_ID },
-      data: { departmentId: DEPT_ID },
+      data: { departmentId: DEPT_ID, role: 'department_manager' },
     });
   });
 
@@ -116,8 +119,11 @@ describe('Department Routes', () => {
     const token = mockAuth('hr-1', 'hr_manager');
 
     vi.mocked(prisma.department.findUnique).mockResolvedValue({ id: DEPT_ID } as never);
+    vi.mocked(prisma.department.findFirst).mockResolvedValue(null);
     vi.mocked(prisma.employee.updateMany).mockResolvedValue({ count: 1 });
-    vi.mocked(prisma.employee.findMany).mockResolvedValue([{ userId: 'user-emp-1' }] as never);
+    vi.mocked(prisma.employee.findMany)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([{ userId: 'user-emp-1' }] as never);
     vi.mocked(prisma.user.updateMany).mockResolvedValue({ count: 1 });
 
     const res = await request(app)

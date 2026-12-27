@@ -31,7 +31,7 @@ export async function createDepartment(input: CreateDepartmentInput) {
   if (input.managerId) {
     await prisma.user.update({
       where: { id: input.managerId },
-      data: { departmentId: department.id },
+      data: { departmentId: department.id, role: 'department_manager' },
     });
   }
 
@@ -129,7 +129,18 @@ export async function updateDepartment(id: string, input: UpdateDepartmentInput)
   if (input.managerId === null && existing.managerId) {
     await prisma.user.update({
       where: { id: existing.managerId },
-      data: { departmentId: null },
+      data: { departmentId: null, role: 'employee' },
+    });
+  } else if (input.managerId) {
+    if (existing.managerId && existing.managerId !== input.managerId) {
+      await prisma.user.update({
+        where: { id: existing.managerId },
+        data: { departmentId: null, role: 'employee' },
+      });
+    }
+    await prisma.user.update({
+      where: { id: input.managerId },
+      data: { departmentId: department.id, role: 'department_manager' },
     });
   }
 
@@ -149,11 +160,22 @@ export async function assignDepartmentManager(departmentId: string, managerId: s
   if (!manager) {
     throw new AppError('Manager user not found', 404, 'USER_NOT_FOUND');
   }
-  if (managerEmployee?.departmentId) {
+  if (managerEmployee?.departmentId && managerEmployee.departmentId !== departmentId) {
     throw new AppError(
-      'Employee is currently assigned to a department. Remove them from that department first before assigning as manager.',
+      'Employee is currently assigned to a different department. Remove them from that department first before assigning as manager.',
       409,
       'EMPLOYEE_IN_DEPARTMENT',
+    );
+  }
+
+  const otherManagedDept = await prisma.department.findFirst({
+    where: { managerId, id: { not: departmentId } },
+  });
+  if (otherManagedDept) {
+    throw new AppError(
+      'Employee is already managing another department. Remove them as manager from that department first.',
+      409,
+      'ALREADY_DEPARTMENT_MANAGER',
     );
   }
 
@@ -162,10 +184,24 @@ export async function assignDepartmentManager(departmentId: string, managerId: s
     data: { managerId },
   });
 
+  if (department.managerId && department.managerId !== managerId) {
+    await prisma.user.update({
+      where: { id: department.managerId },
+      data: { departmentId: null, role: 'employee' },
+    });
+  }
+
   await prisma.user.update({
     where: { id: managerId },
-    data: { departmentId },
+    data: { departmentId, role: 'department_manager' },
   });
+
+  if (managerEmployee && managerEmployee.departmentId !== departmentId) {
+    await prisma.employee.update({
+      where: { id: managerEmployee.id },
+      data: { departmentId },
+    });
+  }
 
   return updated;
 }
@@ -177,6 +213,34 @@ export async function assignEmployeesToDepartment(
   const department = await prisma.department.findUnique({ where: { id: departmentId } });
   if (!department) {
     throw new AppError('Department not found', 404, 'DEPARTMENT_NOT_FOUND');
+  }
+
+  const conflictingEmployees = await prisma.employee.findMany({
+    where: {
+      id: { in: employeeIds },
+      OR: [
+        {
+          departmentId: { not: null },
+          NOT: { departmentId },
+        },
+        {
+          user: {
+            managedDepartments: {
+              some: { id: { not: departmentId } },
+            },
+          },
+        },
+      ],
+    },
+    select: { id: true, firstName: true, lastName: true },
+  });
+
+  if (conflictingEmployees.length > 0) {
+    throw new AppError(
+      'One or more selected employees are already assigned to or managing another department.',
+      409,
+      'EMPLOYEE_IN_DEPARTMENT',
+    );
   }
 
   await prisma.employee.updateMany({

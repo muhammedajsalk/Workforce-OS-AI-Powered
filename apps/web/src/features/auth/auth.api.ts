@@ -20,6 +20,11 @@ interface LogoutResponse {
   message: string;
 }
 
+interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+}
+
 export const authApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     login: builder.mutation<LoginResponse['data'], LoginRequest>({
@@ -63,7 +68,18 @@ export const authApi = baseApi.injectEndpoints({
         }
       },
     }),
+    changePassword: builder.mutation<LogoutResponse, ChangePasswordRequest>({
+      query: (body) => ({
+        url: '/api/auth/change-password',
+        method: 'POST',
+        body,
+      }),
+    }),
   }),
 });
 
-export const { useLoginMutation, useLogoutMutation } = authApi;
+export const {
+  useLoginMutation,
+  useLogoutMutation,
+  useChangePasswordMutation,
+} = authApi;

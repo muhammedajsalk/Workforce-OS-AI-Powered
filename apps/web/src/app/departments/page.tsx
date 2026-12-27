@@ -14,6 +14,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { useLogoutMutation } from '@/features/auth/auth.api';
 import { AssignEmployeesModal } from '@/features/departments/AssignEmployeesModal';
 import { AssignManagerModal } from '@/features/departments/AssignManagerModal';
@@ -75,7 +76,8 @@ export default function DepartmentsPage() {
   const [updateDepartment, { isLoading: isUpdating }] = useUpdateDepartmentMutation();
   const [assignEmployees, { isLoading: isAssigning }] = useAssignEmployeesMutation();
   const [assignManager, { isLoading: isAssigningManager }] = useAssignDepartmentManagerMutation();
-  const [deleteDepartment] = useDeleteDepartmentMutation();
+  const [deleteDepartment, { isLoading: isDeleting }] = useDeleteDepartmentMutation();
+  const [deletingDept, setDeletingDept] = useState<{ id: string; name: string } | null>(null);
 
   if (!isInitialized || !isAuthenticated || !user) return null;
 
@@ -335,7 +337,7 @@ export default function DepartmentsPage() {
                             {isAdmin && (
                               <button
                                 type="button"
-                                onClick={() => void deleteDepartment(dept.id)}
+                                onClick={() => setDeletingDept({ id: dept.id, name: dept.name })}
                                 title="Delete department"
                                 className="p-1.5 text-[#687385] hover:text-[#C44545] hover:bg-[#FDF4F4] rounded-[6px]"
                               >
@@ -380,6 +382,18 @@ export default function DepartmentsPage() {
         errorMessage={modalError}
         onClose={() => setManagerDept(null)}
         onSubmit={handleAssignManager}
+      />
+      <ConfirmDeleteModal
+        isOpen={Boolean(deletingDept)}
+        title="Delete Department"
+        message={`Are you sure you want to delete "${deletingDept?.name ?? ''}"? This action cannot be undone.`}
+        isDeleting={isDeleting}
+        onCancel={() => setDeletingDept(null)}
+        onConfirm={async () => {
+          if (!deletingDept) return;
+          await deleteDepartment(deletingDept.id);
+          setDeletingDept(null);
+        }}
       />
     </AppShell>
   );

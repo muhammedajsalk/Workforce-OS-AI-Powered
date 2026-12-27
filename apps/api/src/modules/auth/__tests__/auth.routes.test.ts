@@ -49,6 +49,7 @@ describe('Auth Routes', () => {
         id: 'user-1',
         email: 'hr@company.com',
         role: 'hr_manager',
+        mustChangePassword: false,
       });
       expect(prisma.user.update).toHaveBeenCalledOnce();
 

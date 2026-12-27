@@ -19,6 +19,7 @@ export interface LoginResult {
     id: string;
     email: string;
     role: UserRole;
+    mustChangePassword: boolean;
   };
 }
 
@@ -56,12 +57,14 @@ export async function loginUser(input: LoginInput): Promise<LoginResult> {
     env.JWT_REFRESH_EXPIRES_IN,
   );
 
+  const mustChangePassword = user.lastLoginAt === null;
+
   const refreshTokenHash = await bcrypt.hash(refreshToken, 10);
   await prisma.user.update({
     where: { id: user.id },
     data: {
       refreshTokenHash,
-      lastLoginAt: new Date(),
+      ...(mustChangePassword ? {} : { lastLoginAt: new Date() }),
     },
   });
 
@@ -72,13 +75,14 @@ export async function loginUser(input: LoginInput): Promise<LoginResult> {
       id: user.id,
       email: user.email,
       role: user.role as UserRole,
+      mustChangePassword,
     },
   };
 }
 
 export async function refreshSession(refreshToken?: string): Promise<{
   accessToken: string;
-  user: { id: string; email: string; role: UserRole };
+  user: { id: string; email: string; role: UserRole; mustChangePassword: boolean };
 }> {
   if (!refreshToken) {
     throw new AppError('Refresh token missing', 401, 'UNAUTHORIZED');
@@ -117,6 +121,7 @@ export async function refreshSession(refreshToken?: string): Promise<{
       id: user.id,
       email: user.email,
       role: user.role as UserRole,
+      mustChangePassword: user.lastLoginAt === null,
     },
   };
 }
@@ -137,4 +142,30 @@ export async function logoutUser(refreshToken?: string): Promise<void> {
   } catch {
     // Token is already invalid or expired; cookie will still be cleared.
   }
+}
+
+
+export async function changePassword(
+  userId: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user || !user.isActive) {
+    throw new AppError('User account not found or inactive', 404, 'USER_NOT_FOUND');
+  }
+
+  const isCurrentValid = await bcrypt.compare(currentPassword, user.passwordHash);
+  if (!isCurrentValid) {
+    throw new AppError('Current password is incorrect', 401, 'INVALID_CREDENTIALS');
+  }
+
+  const newHash = await bcrypt.hash(newPassword, 10);
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      passwordHash: newHash,
+      lastLoginAt: new Date(),
+    },
+  });
 }
