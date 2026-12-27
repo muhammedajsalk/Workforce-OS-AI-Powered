@@ -21,10 +21,12 @@ export default function HomePage() {
   useEffect(() => {
     if (isInitialized && !isAuthenticated) {
       router.replace('/login');
+    } else if (isInitialized && isAuthenticated && user?.mustChangePassword) {
+      router.replace('/change-password');
     }
-  }, [isInitialized, isAuthenticated, router]);
+  }, [isInitialized, isAuthenticated, user?.mustChangePassword, router]);
 
-  if (!isInitialized || !isAuthenticated || !user) {
+  if (!isInitialized || !isAuthenticated || !user || user.mustChangePassword) {
     return null;
   }
 

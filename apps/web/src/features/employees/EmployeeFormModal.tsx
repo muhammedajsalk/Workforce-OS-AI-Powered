@@ -3,9 +3,11 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import { AlertCircle, X } from 'lucide-react';
 import { useListDepartmentsQuery } from '@/features/departments/departments.api';
+import { useAppSelector } from '@/store/hooks';
 import {
   CreateEmployeePayload,
   EmployeeRecord,
+  EmployeeRole,
   EmployeeStatus,
   EmploymentType,
 } from './employees.api';
@@ -36,7 +38,11 @@ export function EmployeeFormModal({
   const [jobTitle, setJobTitle] = useState('');
   const [employmentType, setEmploymentType] = useState<EmploymentType>('full_time');
   const [status, setStatus] = useState<EmployeeStatus>('active');
+  const [role, setRole] = useState<EmployeeRole>('employee');
   const [hireDate, setHireDate] = useState('');
+
+  const currentUser = useAppSelector((state) => state.auth.user);
+  const canAssignAdmin = currentUser?.role === 'admin';
 
   const { data: departmentsData } = useListDepartmentsQuery(
     { page: 1, limit: 100 },
@@ -58,6 +64,7 @@ export function EmployeeFormModal({
       setJobTitle(initialData.jobTitle);
       setEmploymentType(initialData.employmentType);
       setStatus(initialData.status);
+      setRole(initialData.user?.role || 'employee');
       setHireDate(initialData.hireDate.slice(0, 10));
     } else {
       setEmployeeCode('');
@@ -69,6 +76,7 @@ export function EmployeeFormModal({
       setJobTitle('');
       setEmploymentType('full_time');
       setStatus('active');
+      setRole('employee');
       setHireDate(new Date().toISOString().slice(0, 10));
     }
   }, [initialData, isOpen]);
@@ -90,6 +98,7 @@ export function EmployeeFormModal({
       employmentType,
       status,
       hireDate,
+      ...(role === 'admin' && !canAssignAdmin ? {} : { role }),
     });
   }
 
@@ -242,6 +251,26 @@ export function EmployeeFormModal({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-[13px] font-medium text-[#18212F] mb-1">
+                Role
+              </label>
+              <select
+                value={role}
+                disabled={role === 'admin' && !canAssignAdmin}
+                onChange={(e) => setRole(e.target.value as EmployeeRole)}
+                className="w-full h-9 px-2.5 text-[13px] border border-[#E5E8EC] rounded-[7px] bg-[#FFFFFF] disabled:bg-[#F6F7F8] disabled:text-[#687385] focus:outline-none focus:border-[#244C68]"
+              >
+                <option value="employee">Employee</option>
+                <option value="department_manager">Department Manager</option>
+                <option value="hr_manager">HR Manager</option>
+                {(canAssignAdmin || role === 'admin') && (
+                  <option value="admin" disabled={!canAssignAdmin}>
+                    Admin
+                  </option>
+                )}
+              </select>
+            </div>
 
             <div>
               <label className="block text-[13px] font-medium text-[#18212F] mb-1">

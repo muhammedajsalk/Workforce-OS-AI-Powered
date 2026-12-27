@@ -11,12 +11,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { useLogoutMutation } from '@/features/auth/auth.api';
 import { useListDepartmentsQuery } from '@/features/departments/departments.api';
 import { EmployeeFormModal } from '@/features/employees/EmployeeFormModal';
 import {
   CreateEmployeePayload,
   EmployeeRecord,
+  EmployeeRole,
   EmployeeStatus,
   EmploymentType,
   useCreateEmployeeMutation,
@@ -48,6 +50,20 @@ const TYPE_LABELS: Record<EmploymentType, string> = {
   intern: 'Intern',
 };
 
+const ROLE_LABELS: Record<EmployeeRole, string> = {
+  admin: 'Admin',
+  hr_manager: 'HR Manager',
+  department_manager: 'Dept Manager',
+  employee: 'Employee',
+};
+
+const ROLE_BADGES: Record<EmployeeRole, string> = {
+  admin: 'bg-[#FDF4F4] text-[#C44545] border-[#EBCACA]',
+  hr_manager: 'bg-[#EEF4F8] text-[#244C68] border-[#C9D8E4]',
+  department_manager: 'bg-[#FEF7EC] text-[#B7791F] border-[#F3DFC1]',
+  employee: 'bg-[#F6F7F8] text-[#687385] border-[#E5E8EC]',
+};
+
 export default function EmployeesPage() {
   const router = useRouter();
   const user = useAppSelector((state) => state.auth.user);
@@ -59,10 +75,17 @@ export default function EmployeesPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<EmployeeStatus | ''>('');
   const [typeFilter, setTypeFilter] = useState<EmploymentType | ''>('');
+  const [departmentFilter, setDepartmentFilter] = useState('');
   const [page, setPage] = useState(1);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<EmployeeRecord | null>(null);
+  const [deletingEmployee, setDeletingEmployee] = useState<EmployeeRecord | null>(null);
+  const [pendingManagerConfirm, setPendingManagerConfirm] = useState<{
+    payload: CreateEmployeePayload;
+    deptName: string;
+    previousManagerEmail: string;
+  } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const isAuthorized = user?.role === 'admin' || user?.role === 'hr_manager';
@@ -76,6 +99,7 @@ export default function EmployeesPage() {
   const { data, isLoading, isFetching, error } = useListEmployeesQuery(
     {
       search: search.trim() || undefined,
+      departmentId: departmentFilter || undefined,
       status: statusFilter,
       employmentType: typeFilter,
       page,
@@ -112,7 +136,7 @@ export default function EmployeesPage() {
     router.replace('/login');
   }
 
-  async function handleFormSubmit(payload: CreateEmployeePayload) {
+  async function submitEmployeePayload(payload: CreateEmployeePayload) {
     setFormError(null);
     try {
       if (editingEmployee) {
@@ -128,6 +152,23 @@ export default function EmployeesPage() {
         apiErr?.data?.error?.message || apiErr?.data?.message || 'Failed to save employee.',
       );
     }
+  }
+
+  async function handleFormSubmit(payload: CreateEmployeePayload) {
+    if (payload.role === 'department_manager' && payload.departmentId) {
+      const targetDept = (departmentsData?.items ?? []).find(
+        (d) => d.id === payload.departmentId,
+      );
+      if (targetDept?.managerId && targetDept.managerId !== editingEmployee?.userId) {
+        setPendingManagerConfirm({
+          payload,
+          deptName: targetDept.name,
+          previousManagerEmail: targetDept.manager?.email || 'the current manager',
+        });
+        return;
+      }
+    }
+    await submitEmployeePayload(payload);
   }
 
   async function handleStatusChange(id: string, nextStatus: EmployeeStatus) {
@@ -225,6 +266,23 @@ export default function EmployeesPage() {
               <option value="contract">Contract</option>
               <option value="intern">Intern</option>
             </select>
+
+            <select
+              value={departmentFilter}
+              onChange={(e) => {
+                setDepartmentFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter by department"
+              className="h-9 px-3 text-[13px] border border-[#E5E8EC] rounded-[7px] bg-[#FFFFFF] focus:outline-none focus:border-[#244C68]"
+            >
+              <option value="">All Departments</option>
+              {(departmentsData?.items ?? []).map((dept) => (
+                <option key={dept.id} value={dept.id}>
+                  {dept.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Error Banner */}
@@ -245,6 +303,7 @@ export default function EmployeesPage() {
                     <th className="py-2.5 px-3">Employee</th>
                     <th className="py-2.5 px-3">Job Title</th>
                     <th className="py-2.5 px-3">Department</th>
+                    <th className="py-2.5 px-3">Role</th>
                     <th className="py-2.5 px-3">Type</th>
                     <th className="py-2.5 px-3">Status</th>
                     <th className="py-2.5 px-4 text-right">Actions</th>
@@ -253,13 +312,13 @@ export default function EmployeesPage() {
                 <tbody className="divide-y divide-[#E5E8EC] text-[13px]">
                   {isLoading ? (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-[#687385]">
+                      <td colSpan={8} className="py-8 text-center text-[#687385]">
                         Loading employees...
                       </td>
                     </tr>
                   ) : !data || data.items.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-[#687385]">
+                      <td colSpan={8} className="py-8 text-center text-[#687385]">
                         No employees found. Click &ldquo;Add Employee&rdquo; to create one.
                       </td>
                     </tr>
@@ -286,6 +345,18 @@ export default function EmployeesPage() {
                           ) : (
                             'Unassigned'
                           )}
+                        </td>
+                        <td className="py-3 px-3">
+                          {(() => {
+                            const empRole = emp.user?.role || 'employee';
+                            return (
+                              <span
+                                className={`inline-block px-2 py-0.5 rounded-[6px] text-[12px] font-medium border ${ROLE_BADGES[empRole]}`}
+                              >
+                                {ROLE_LABELS[empRole]}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td className="py-3 px-3 text-[#687385]">
                           {TYPE_LABELS[emp.employmentType]}
@@ -324,7 +395,7 @@ export default function EmployeesPage() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => void handleDelete(emp.id)}
+                              onClick={() => setDeletingEmployee(emp)}
                               aria-label={`Delete ${emp.firstName}`}
                               className="p-1.5 text-[#687385] hover:text-[#C44545] hover:bg-[#FDF4F4] rounded-[6px]"
                             >
@@ -382,6 +453,31 @@ export default function EmployeesPage() {
           setEditingEmployee(null);
         }}
         onSubmit={handleFormSubmit}
+      />
+      <ConfirmDeleteModal
+        isOpen={Boolean(deletingEmployee)}
+        title="Delete Employee"
+        message={`Are you sure you want to delete ${deletingEmployee ? `${deletingEmployee.firstName} ${deletingEmployee.lastName}` : 'this employee'}? This action cannot be undone.`}
+        onCancel={() => setDeletingEmployee(null)}
+        onConfirm={async () => {
+          if (!deletingEmployee) return;
+          await handleDelete(deletingEmployee.id);
+          setDeletingEmployee(null);
+        }}
+      />
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(pendingManagerConfirm)}
+        title="Replace Department Manager"
+        message={`Are you sure? "${pendingManagerConfirm?.deptName ?? ''}" already has a department manager (${pendingManagerConfirm?.previousManagerEmail ?? ''}). Confirming will make this employee the new department manager and change the previous manager to Employee role in that department.`}
+        isDeleting={isCreating || isUpdating}
+        onCancel={() => setPendingManagerConfirm(null)}
+        onConfirm={async () => {
+          if (!pendingManagerConfirm) return;
+          const { payload } = pendingManagerConfirm;
+          setPendingManagerConfirm(null);
+          await submitEmployeePayload(payload);
+        }}
       />
     </AppShell>
   );

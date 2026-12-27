@@ -81,7 +81,8 @@ export function AssignEmployeesModal({
                 );
                 const inThisDept = emp.departmentId === department.id;
                 const inOtherDept = Boolean(emp.departmentId && emp.departmentId !== department.id);
-                const isDisabled = isManager || inThisDept || inOtherDept;
+                const isOtherDeptManager = emp.user?.role === 'department_manager' && !isManager;
+                const isDisabled = isManager || inThisDept || inOtherDept || isOtherDeptManager;
                 return (
                   <label
                     key={emp.id}

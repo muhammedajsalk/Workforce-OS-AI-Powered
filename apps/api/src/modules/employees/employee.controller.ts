@@ -14,7 +14,7 @@ export async function createEmployeeController(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const employee = await employeeService.createEmployee(req.body);
+    const employee = await employeeService.createEmployee(req.body, req.user);
     res.status(201).json({ success: true, data: employee });
   } catch (error) {
     next(error);
@@ -56,7 +56,7 @@ export async function updateEmployeeController(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const employee = await employeeService.updateEmployee(req.params.id, req.body);
+    const employee = await employeeService.updateEmployee(req.params.id, req.body, req.user);
     res.status(200).json({ success: true, data: employee });
   } catch (error) {
     next(error);
