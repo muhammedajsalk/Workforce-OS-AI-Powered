@@ -131,4 +131,31 @@ describe('Department Routes', () => {
       data: { departmentId: DEPT_ID },
     });
   });
+
+  it('enforces department access restrictions for department_manager and employee', async () => {
+    const dmToken = mockAuth('dm-1', 'department_manager', DEPT_ID);
+
+    vi.mocked(prisma.department.findUnique).mockResolvedValue({
+      id: DEPT_ID,
+      name: 'Engineering',
+      code: 'ENG',
+      employees: [],
+    } as never);
+
+    const ownRes = await request(app)
+      .get(`/api/departments/${DEPT_ID}`)
+      .set('Authorization', `Bearer ${dmToken}`);
+    expect(ownRes.status).toBe(200);
+
+    const otherRes = await request(app)
+      .get('/api/departments/dept-sales')
+      .set('Authorization', `Bearer ${dmToken}`);
+    expect(otherRes.status).toBe(403);
+
+    const empToken = mockAuth('emp-1', 'employee', DEPT_ID);
+    const empRes = await request(app)
+      .get(`/api/departments/${DEPT_ID}`)
+      .set('Authorization', `Bearer ${empToken}`);
+    expect(empRes.status).toBe(403);
+  });
 });

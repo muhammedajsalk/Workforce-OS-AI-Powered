@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/auth.middleware.js';
 import { requirePermissions } from '../../middleware/authorize.middleware.js';
+import { requireDepartmentScope } from '../../middleware/scope.middleware.js';
 import { validate } from '../../middleware/validate.middleware.js';
 import { PERMISSIONS } from '../auth/permissions.js';
 import {
@@ -43,6 +44,7 @@ router.get(
   '/:id',
   requirePermissions(PERMISSIONS.DEPARTMENTS_READ),
   validate({ params: departmentIdParamSchema }),
+  requireDepartmentScope((req) => req.params.id as string),
   getDepartmentController,
 );
 
