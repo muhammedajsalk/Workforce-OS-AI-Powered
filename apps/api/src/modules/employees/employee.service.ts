@@ -1,3 +1,4 @@
+import bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
 import { Request } from 'express';
 import { prisma } from '../../config/database.js';
@@ -13,9 +14,12 @@ import {
 type AuthUser = NonNullable<Request['user']>;
 
 export async function createEmployee(input: CreateEmployeeInput) {
-  if (input.userId) {
+  const { password, ...employeeData } = input;
+  let linkedUserId = input.userId;
+
+  if (linkedUserId) {
     const user = await prisma.user.findUnique({
-      where: { id: input.userId },
+      where: { id: linkedUserId },
       include: { employee: { select: { id: true } } },
     });
     if (!user) {
@@ -24,18 +28,43 @@ export async function createEmployee(input: CreateEmployeeInput) {
     if (user.employee) {
       throw new AppError('User account is already linked to an employee', 409, 'USER_ALREADY_LINKED');
     }
+  } else {
+    const existingUser = await prisma.user.findUnique({
+      where: { email: input.email.toLowerCase() },
+      include: { employee: { select: { id: true } } },
+    });
+
+    if (existingUser) {
+      if (existingUser.employee) {
+        throw new AppError('A user with this email is already linked to an employee', 409, 'USER_ALREADY_LINKED');
+      }
+      linkedUserId = existingUser.id;
+    } else {
+      const passwordHash = await bcrypt.hash(password || 'Employee@123456', 10);
+      const createdUser = await prisma.user.create({
+        data: {
+          email: input.email.toLowerCase(),
+          passwordHash,
+          role: 'employee',
+          departmentId: input.departmentId,
+          isActive: input.status !== 'terminated',
+        },
+      });
+      linkedUserId = createdUser.id;
+    }
   }
 
   const employee = await prisma.employee.create({
     data: {
-      ...input,
-      employeeCode: input.employeeCode.toUpperCase(),
+      ...employeeData,
+      employeeCode: employeeData.employeeCode.toUpperCase(),
+      userId: linkedUserId,
     },
   });
 
-  if (input.userId && employee.departmentId) {
+  if (linkedUserId && employee.departmentId) {
     await prisma.user.update({
-      where: { id: input.userId },
+      where: { id: linkedUserId },
       data: { departmentId: employee.departmentId },
     });
   }
@@ -127,7 +156,7 @@ export async function updateEmployee(id: string, input: UpdateEmployeeInput) {
     },
   });
 
-  if (input.departmentId && employee.userId) {
+  if (input.departmentId !== undefined && employee.userId) {
     await prisma.user.update({
       where: { id: employee.userId },
       data: { departmentId: input.departmentId },

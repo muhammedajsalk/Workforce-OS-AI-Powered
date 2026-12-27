@@ -12,12 +12,13 @@ export const createEmployeeSchema = z.object({
   lastName: z.string().min(1).max(100).trim(),
   email: z.string().email().trim().toLowerCase(),
   phone: z.string().max(30).trim().optional(),
-  departmentId: idSchema.optional(),
+  departmentId: idSchema.nullable().optional(),
   jobTitle: z.string().min(1).max(120).trim(),
   employmentType: z.enum(['full_time', 'part_time', 'contract', 'intern']).default('full_time'),
   status: z.enum(['active', 'on_leave', 'suspended', 'terminated']).default('active'),
   hireDate: z.coerce.date(),
   userId: idSchema.optional(),
+  password: z.string().min(8).max(100).optional(),
 });
 
 export const updateEmployeeSchema = createEmployeeSchema.partial().omit({ userId: true });
@@ -32,7 +33,7 @@ export const linkUserAccountSchema = z.object({
 
 export const listEmployeesQuerySchema = z.object({
   search: z.string().trim().optional(),
-  departmentId: idSchema.optional(),
+  departmentId: idSchema.nullable().optional(),
   status: z.enum(['active', 'on_leave', 'suspended', 'terminated']).optional(),
   employmentType: z.enum(['full_time', 'part_time', 'contract', 'intern']).optional(),
   page: z.coerce.number().int().min(1).default(1),

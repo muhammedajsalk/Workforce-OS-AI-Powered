@@ -27,7 +27,12 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/', icon: LayoutDashboard },
   { label: 'Employees', href: '/employees', icon: Users, roles: ['admin', 'hr_manager'] },
-  { label: 'Departments', href: '#departments', icon: Building2 },
+  {
+    label: 'Departments',
+    href: '/departments',
+    icon: Building2,
+    roles: ['admin', 'hr_manager', 'department_manager'],
+  },
   { label: 'Attendance', href: '#attendance', icon: Clock },
   { label: 'Approvals', href: '#approvals', icon: CheckSquare },
   { label: 'Audit Logs', href: '#audit', icon: Activity },

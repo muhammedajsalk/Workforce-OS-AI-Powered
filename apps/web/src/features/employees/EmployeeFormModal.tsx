@@ -2,6 +2,7 @@
 
 import React, { FormEvent, useEffect, useState } from 'react';
 import { AlertCircle, X } from 'lucide-react';
+import { useListDepartmentsQuery } from '@/features/departments/departments.api';
 import {
   CreateEmployeePayload,
   EmployeeRecord,
@@ -31,10 +32,20 @@ export function EmployeeFormModal({
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [departmentId, setDepartmentId] = useState('');
   const [jobTitle, setJobTitle] = useState('');
   const [employmentType, setEmploymentType] = useState<EmploymentType>('full_time');
   const [status, setStatus] = useState<EmployeeStatus>('active');
   const [hireDate, setHireDate] = useState('');
+
+  const { data: departmentsData } = useListDepartmentsQuery(
+    { page: 1, limit: 100 },
+    { skip: !isOpen },
+  );
+
+  const managedDept = initialData?.userId
+    ? (departmentsData?.items ?? []).find((d) => d.managerId === initialData.userId)
+    : undefined;
 
   useEffect(() => {
     if (initialData) {
@@ -43,6 +54,7 @@ export function EmployeeFormModal({
       setLastName(initialData.lastName);
       setEmail(initialData.email);
       setPhone(initialData.phone || '');
+      setDepartmentId(initialData.departmentId || '');
       setJobTitle(initialData.jobTitle);
       setEmploymentType(initialData.employmentType);
       setStatus(initialData.status);
@@ -53,6 +65,7 @@ export function EmployeeFormModal({
       setLastName('');
       setEmail('');
       setPhone('');
+      setDepartmentId('');
       setJobTitle('');
       setEmploymentType('full_time');
       setStatus('active');
@@ -72,6 +85,7 @@ export function EmployeeFormModal({
       lastName: lastName.trim(),
       email: email.trim(),
       ...(phone.trim() ? { phone: phone.trim() } : {}),
+      departmentId: departmentId || null,
       jobTitle: jobTitle.trim(),
       employmentType,
       status,
@@ -188,8 +202,8 @@ export function EmployeeFormModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="sm:col-span-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
               <label className="block text-[13px] font-medium text-[#18212F] mb-1">
                 Job Title
               </label>
@@ -201,6 +215,33 @@ export function EmployeeFormModal({
                 className="w-full h-9 px-3 text-[13px] border border-[#E5E8EC] rounded-[7px] focus:outline-none focus:border-[#244C68]"
               />
             </div>
+
+            <div>
+              <label className="block text-[13px] font-medium text-[#18212F] mb-1">
+                Department (Optional)
+              </label>
+              <select
+                value={departmentId}
+                disabled={Boolean(managedDept)}
+                onChange={(e) => setDepartmentId(e.target.value)}
+                className="w-full h-9 px-2.5 text-[13px] border border-[#E5E8EC] rounded-[7px] bg-[#FFFFFF] disabled:bg-[#F6F7F8] disabled:text-[#687385] focus:outline-none focus:border-[#244C68]"
+              >
+                <option value="">Unassigned</option>
+                {(departmentsData?.items ?? []).map((dept) => (
+                  <option key={dept.id} value={dept.id}>
+                    {dept.name} ({dept.code})
+                  </option>
+                ))}
+              </select>
+              {managedDept && (
+                <p className="mt-1 text-[11px] text-[#B7791F]">
+                  Manager of {managedDept.name}. Remove manager position in Departments first.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
             <div>
               <label className="block text-[13px] font-medium text-[#18212F] mb-1">
