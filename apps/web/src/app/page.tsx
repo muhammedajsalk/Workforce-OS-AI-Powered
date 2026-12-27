@@ -6,6 +6,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useLogoutMutation } from '@/features/auth/auth.api';
 import { AdminDashboard } from '@/features/dashboard/AdminDashboard';
 import { DepartmentManagerDashboard } from '@/features/dashboard/DepartmentManagerDashboard';
+import { EmployeeDashboard } from '@/features/dashboard/EmployeeDashboard';
 import { HrDashboard } from '@/features/dashboard/HrDashboard';
 import { useAppSelector } from '@/store/hooks';
 
@@ -36,7 +37,9 @@ export default function HomePage() {
       ? 'HR Manager Dashboard'
       : user.role === 'department_manager'
         ? 'Department Manager Dashboard'
-        : 'Admin Dashboard';
+        : user.role === 'employee'
+          ? 'Employee Dashboard'
+          : 'Admin Dashboard';
 
   return (
     <AppShell
@@ -49,6 +52,8 @@ export default function HomePage() {
         <HrDashboard />
       ) : user.role === 'department_manager' ? (
         <DepartmentManagerDashboard />
+      ) : user.role === 'employee' ? (
+        <EmployeeDashboard />
       ) : (
         <AdminDashboard />
       )}

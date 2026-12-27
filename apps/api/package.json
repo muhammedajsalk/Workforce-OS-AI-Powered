@@ -12,7 +12,8 @@
     "test": "vitest run",
     "seed:admin": "tsx src/scripts/seed-admin.ts",
     "seed:hr": "tsx src/scripts/seed-hr.ts",
-    "seed:manager": "tsx src/scripts/seed-manager.ts"
+    "seed:manager": "tsx src/scripts/seed-manager.ts",
+    "seed:employee": "tsx src/scripts/seed-employee.ts"
   },
   "keywords": [],
   "author": "",
