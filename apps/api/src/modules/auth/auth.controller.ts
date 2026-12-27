@@ -1,0 +1,57 @@
+import { NextFunction, Request, Response } from 'express';
+import { env } from '../../config/env.js';
+import { LoginInput } from './auth.schema.js';
+import { loginUser, logoutUser } from './auth.service.js';
+
+const REFRESH_COOKIE_NAME = 'refreshToken';
+
+function getRefreshCookieOptions() {
+  return {
+    httpOnly: true,
+    secure: env.NODE_ENV === 'production',
+    sameSite: 'lax' as const,
+    path: '/api/auth',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  };
+}
+
+export async function loginController(
+  req: Request<unknown, unknown, LoginInput>,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await loginUser(req.body);
+
+    res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions());
+
+    res.status(200).json({
+      success: true,
+      data: {
+        accessToken: result.accessToken,
+        user: result.user,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function logoutController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const refreshToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+    await logoutUser(refreshToken);
+
+    res.clearCookie(REFRESH_COOKIE_NAME, getRefreshCookieOptions());
+    res.status(200).json({
+      success: true,
+      message: 'Logged out successfully',
+    });
+  } catch (error) {
+    next(error);
+  }
+}
