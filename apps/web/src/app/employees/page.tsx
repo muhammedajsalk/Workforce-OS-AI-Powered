@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useLogoutMutation } from '@/features/auth/auth.api';
+import { useListDepartmentsQuery } from '@/features/departments/departments.api';
 import { EmployeeFormModal } from '@/features/employees/EmployeeFormModal';
 import {
   CreateEmployeePayload,
@@ -51,6 +52,7 @@ export default function EmployeesPage() {
   const router = useRouter();
   const user = useAppSelector((state) => state.auth.user);
   const accessToken = useAppSelector((state) => state.auth.accessToken);
+  const isInitialized = useAppSelector((state) => state.auth.isInitialized);
   const isAuthenticated = Boolean(user && accessToken);
   const [logout] = useLogoutMutation();
 
@@ -66,10 +68,10 @@ export default function EmployeesPage() {
   const isAuthorized = user?.role === 'admin' || user?.role === 'hr_manager';
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (isInitialized && !isAuthenticated) {
       router.replace('/login');
     }
-  }, [isAuthenticated, router]);
+  }, [isInitialized, isAuthenticated, router]);
 
   const { data, isLoading, isFetching, error } = useListEmployeesQuery(
     {
@@ -82,12 +84,26 @@ export default function EmployeesPage() {
     { skip: !isAuthenticated || !isAuthorized },
   );
 
+  const { data: departmentsData } = useListDepartmentsQuery(
+    { page: 1, limit: 100 },
+    { skip: !isAuthenticated || !isAuthorized },
+  );
+
+  const deptById = new Map(
+    (departmentsData?.items ?? []).map((d) => [d.id, d.name]),
+  );
+  const managedDeptByUserId = new Map(
+    (departmentsData?.items ?? [])
+      .filter((d) => Boolean(d.managerId))
+      .map((d) => [d.managerId as string, d.name]),
+  );
+
   const [createEmployee, { isLoading: isCreating }] = useCreateEmployeeMutation();
   const [updateEmployee, { isLoading: isUpdating }] = useUpdateEmployeeMutation();
   const [updateStatus] = useUpdateEmployeeStatusMutation();
   const [deleteEmployee] = useDeleteEmployeeMutation();
 
-  if (!isAuthenticated || !user) {
+  if (!isInitialized || !isAuthenticated || !user) {
     return null;
   }
 
@@ -228,6 +244,7 @@ export default function EmployeesPage() {
                     <th className="py-2.5 px-4">Code</th>
                     <th className="py-2.5 px-3">Employee</th>
                     <th className="py-2.5 px-3">Job Title</th>
+                    <th className="py-2.5 px-3">Department</th>
                     <th className="py-2.5 px-3">Type</th>
                     <th className="py-2.5 px-3">Status</th>
                     <th className="py-2.5 px-4 text-right">Actions</th>
@@ -236,13 +253,13 @@ export default function EmployeesPage() {
                 <tbody className="divide-y divide-[#E5E8EC] text-[13px]">
                   {isLoading ? (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-[#687385]">
+                      <td colSpan={7} className="py-8 text-center text-[#687385]">
                         Loading employees...
                       </td>
                     </tr>
                   ) : !data || data.items.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-[#687385]">
+                      <td colSpan={7} className="py-8 text-center text-[#687385]">
                         No employees found. Click &ldquo;Add Employee&rdquo; to create one.
                       </td>
                     </tr>
@@ -259,6 +276,17 @@ export default function EmployeesPage() {
                           <p className="text-[12px] text-[#687385]">{emp.email}</p>
                         </td>
                         <td className="py-3 px-3 text-[#18212F]">{emp.jobTitle}</td>
+                        <td className="py-3 px-3 text-[#687385]">
+                          {emp.userId && managedDeptByUserId.has(emp.userId) ? (
+                            <span className="text-[#244C68] font-medium">
+                              {managedDeptByUserId.get(emp.userId)} (Manager)
+                            </span>
+                          ) : emp.departmentId && deptById.has(emp.departmentId) ? (
+                            <span className="text-[#18212F]">{deptById.get(emp.departmentId)}</span>
+                          ) : (
+                            'Unassigned'
+                          )}
+                        </td>
                         <td className="py-3 px-3 text-[#687385]">
                           {TYPE_LABELS[emp.employmentType]}
                         </td>

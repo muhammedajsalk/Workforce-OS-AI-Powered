@@ -76,6 +76,51 @@ export async function loginUser(input: LoginInput): Promise<LoginResult> {
   };
 }
 
+export async function refreshSession(refreshToken?: string): Promise<{
+  accessToken: string;
+  user: { id: string; email: string; role: UserRole };
+}> {
+  if (!refreshToken) {
+    throw new AppError('Refresh token missing', 401, 'UNAUTHORIZED');
+  }
+
+  let decoded: AuthTokenPayload;
+  try {
+    decoded = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET) as AuthTokenPayload;
+  } catch {
+    throw new AppError('Invalid or expired refresh token', 401, 'INVALID_TOKEN');
+  }
+
+  if (decoded.type !== 'refresh' || !decoded.sub) {
+    throw new AppError('Invalid refresh token', 401, 'INVALID_TOKEN');
+  }
+
+  const user = await prisma.user.findUnique({ where: { id: decoded.sub } });
+  if (!user || !user.isActive || !user.refreshTokenHash) {
+    throw new AppError('Session is invalid or expired', 401, 'UNAUTHORIZED');
+  }
+
+  const isMatch = await bcrypt.compare(refreshToken, user.refreshTokenHash);
+  if (!isMatch) {
+    throw new AppError('Session is invalid or expired', 401, 'UNAUTHORIZED');
+  }
+
+  const accessToken = signToken(
+    { sub: user.id, role: user.role as UserRole, type: 'access' },
+    env.JWT_ACCESS_SECRET,
+    env.JWT_ACCESS_EXPIRES_IN,
+  );
+
+  return {
+    accessToken,
+    user: {
+      id: user.id,
+      email: user.email,
+      role: user.role as UserRole,
+    },
+  };
+}
+
 export async function logoutUser(refreshToken?: string): Promise<void> {
   if (!refreshToken) {
     return;

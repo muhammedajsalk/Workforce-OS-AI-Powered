@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Provider } from 'react-redux';
+import { authApi } from '@/features/auth/auth.api';
 import { AppStore, makeStore } from './store';
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -9,5 +10,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   if (!storeRef.current) {
     storeRef.current = makeStore();
   }
+
+  useEffect(() => {
+    void storeRef.current?.dispatch(authApi.endpoints.refresh.initiate());
+  }, []);
+
   return <Provider store={storeRef.current}>{children}</Provider>;
 }

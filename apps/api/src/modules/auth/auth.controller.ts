@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { env } from '../../config/env.js';
 import { LoginInput } from './auth.schema.js';
-import { loginUser, logoutUser } from './auth.service.js';
+import { loginUser, logoutUser, refreshSession } from './auth.service.js';
 
 const REFRESH_COOKIE_NAME = 'refreshToken';
 
@@ -31,6 +31,24 @@ export async function loginController(
         accessToken: result.accessToken,
         user: result.user,
       },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function refreshController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const refreshToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+    const result = await refreshSession(refreshToken);
+
+    res.status(200).json({
+      success: true,
+      data: result,
     });
   } catch (error) {
     next(error);

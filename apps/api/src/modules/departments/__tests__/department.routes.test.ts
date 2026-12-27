@@ -18,6 +18,7 @@ vi.mock('../../../config/database.js', () => ({
       delete: vi.fn(),
     },
     employee: {
+      findUnique: vi.fn(),
       updateMany: vi.fn(),
       findMany: vi.fn(),
     },

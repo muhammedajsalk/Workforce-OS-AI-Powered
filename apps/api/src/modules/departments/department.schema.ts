@@ -14,6 +14,7 @@ export const createDepartmentSchema = z.object({
 });
 
 export const updateDepartmentSchema = createDepartmentSchema.partial().extend({
+  managerId: idSchema.nullable().optional(),
   isActive: z.boolean().optional(),
 });
 

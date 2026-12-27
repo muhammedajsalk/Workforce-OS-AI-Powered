@@ -6,6 +6,7 @@ vi.mock('../../../config/database.js', () => ({
   prisma: {
     user: {
       findUnique: vi.fn(),
+      create: vi.fn(),
       update: vi.fn(),
     },
     employee: {
@@ -58,6 +59,23 @@ describe('Employee Routes', () => {
   it('creates an employee as hr_manager (201)', async () => {
     const token = mockAuth('hr-1', 'hr_manager');
 
+    vi.mocked(prisma.user.findUnique)
+      .mockResolvedValueOnce({
+        id: 'hr-1',
+        email: 'hr_manager@company.com',
+        role: 'hr_manager',
+        isActive: true,
+        departmentId: null,
+        employee: null,
+      } as never)
+      .mockResolvedValueOnce(null);
+
+    vi.mocked(prisma.user.create).mockResolvedValue({
+      id: VALID_USER_ID,
+      email: 'aisha@company.com',
+      role: 'employee',
+    } as never);
+
     vi.mocked(prisma.employee.create).mockResolvedValue({
       id: VALID_EMP_ID,
       employeeCode: 'EMP-001',
@@ -67,6 +85,7 @@ describe('Employee Routes', () => {
       jobTitle: 'Software Engineer',
       employmentType: 'full_time',
       status: 'active',
+      userId: VALID_USER_ID,
     } as never);
 
     const res = await request(app)

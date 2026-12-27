@@ -50,6 +50,7 @@ export interface CreateEmployeePayload {
   lastName: string;
   email: string;
   phone?: string;
+  departmentId?: string | null;
   jobTitle: string;
   employmentType: EmploymentType;
   status: EmployeeStatus;

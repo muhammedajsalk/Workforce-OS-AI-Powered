@@ -1,6 +1,6 @@
 import { baseApi } from '@/store/api';
 import { AuthUser } from '@/services/auth.service';
-import { clearCredentials, setCredentials } from './auth.slice';
+import { clearCredentials, setCredentials, setInitialized } from './auth.slice';
 
 interface LoginRequest {
   email: string;
@@ -32,6 +32,21 @@ export const authApi = baseApi.injectEndpoints({
       async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
         const { data } = await queryFulfilled;
         dispatch(setCredentials(data));
+      },
+    }),
+    refresh: builder.mutation<LoginResponse['data'], void>({
+      query: () => ({
+        url: '/api/auth/refresh',
+        method: 'POST',
+      }),
+      transformResponse: (response: LoginResponse) => response.data,
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(setCredentials(data));
+        } catch {
+          dispatch(setInitialized());
+        }
       },
     }),
     logout: builder.mutation<LogoutResponse, void>({

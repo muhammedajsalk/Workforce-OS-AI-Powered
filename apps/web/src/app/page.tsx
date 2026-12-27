@@ -14,16 +14,17 @@ export default function HomePage() {
   const router = useRouter();
   const user = useAppSelector((state) => state.auth.user);
   const accessToken = useAppSelector((state) => state.auth.accessToken);
+  const isInitialized = useAppSelector((state) => state.auth.isInitialized);
   const isAuthenticated = Boolean(user && accessToken);
   const [logout] = useLogoutMutation();
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (isInitialized && !isAuthenticated) {
       router.replace('/login');
     }
-  }, [isAuthenticated, router]);
+  }, [isInitialized, isAuthenticated, router]);
 
-  if (!isAuthenticated || !user) {
+  if (!isInitialized || !isAuthenticated || !user) {
     return null;
   }
 
