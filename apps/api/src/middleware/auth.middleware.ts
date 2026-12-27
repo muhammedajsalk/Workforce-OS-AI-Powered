@@ -1,8 +1,9 @@
 import { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
+import { prisma } from '../config/database.js';
 import { env } from '../config/env.js';
 import { AuthTokenPayload } from '../modules/auth/auth.service.js';
-import { User } from '../modules/auth/user.model.js';
+import { UserRole } from '../modules/auth/user.model.js';
 import { AppError } from '../utils/app-error.js';
 
 export async function authenticate(
@@ -32,19 +33,28 @@ export async function authenticate(
       throw new AppError('Invalid access token', 401, 'INVALID_TOKEN');
     }
 
-    const user = await User.findById(decoded.sub).select(
-      'email role isActive employeeId departmentId',
-    );
+    const user = await prisma.user.findUnique({
+      where: { id: decoded.sub },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        isActive: true,
+        departmentId: true,
+        employee: { select: { id: true } },
+      },
+    });
+
     if (!user || !user.isActive) {
       throw new AppError('User account is inactive or not found', 401, 'UNAUTHORIZED');
     }
 
     req.user = {
-      id: user._id.toString(),
+      id: user.id,
       email: user.email,
-      role: user.role,
-      employeeId: user.employeeId?.toString(),
-      departmentId: user.departmentId?.toString(),
+      role: user.role as UserRole,
+      employeeId: user.employee?.id,
+      departmentId: user.departmentId ?? undefined,
     };
 
     next();

@@ -3,17 +3,21 @@ import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../user.model.js', () => ({
-  User: {
-    findOne: vi.fn(),
-    findByIdAndUpdate: vi.fn(),
-    findById: vi.fn(),
+vi.mock('../../../config/database.js', () => ({
+  prisma: {
+    user: {
+      findUnique: vi.fn(),
+      update: vi.fn(),
+    },
   },
+  isDatabaseConnected: vi.fn().mockResolvedValue(true),
+  connectDatabase: vi.fn(),
+  disconnectDatabase: vi.fn(),
 }));
 
 import app from '../../../app.js';
+import { prisma } from '../../../config/database.js';
 import { env } from '../../../config/env.js';
-import { User } from '../user.model.js';
 
 describe('Auth Routes', () => {
   beforeEach(() => {
@@ -23,19 +27,16 @@ describe('Auth Routes', () => {
   describe('POST /api/auth/login', () => {
     it('returns 200, accessToken, user, and sets httpOnly refreshToken cookie for valid credentials', async () => {
       const passwordHash = await bcrypt.hash('StrongPass123!', 4);
-      const saveMock = vi.fn().mockResolvedValue(undefined);
 
-      vi.mocked(User.findOne).mockReturnValue({
-        select: vi.fn().mockResolvedValue({
-          _id: 'user-1',
-          email: 'hr@company.com',
-          passwordHash,
-          role: 'hr_manager',
-          isActive: true,
-          refreshTokenHash: null,
-          save: saveMock,
-        }),
+      vi.mocked(prisma.user.findUnique).mockResolvedValue({
+        id: 'user-1',
+        email: 'hr@company.com',
+        passwordHash,
+        role: 'hr_manager',
+        isActive: true,
+        refreshTokenHash: null,
       } as never);
+      vi.mocked(prisma.user.update).mockResolvedValue({} as never);
 
       const res = await request(app)
         .post('/api/auth/login')
@@ -49,7 +50,7 @@ describe('Auth Routes', () => {
         email: 'hr@company.com',
         role: 'hr_manager',
       });
-      expect(saveMock).toHaveBeenCalledOnce();
+      expect(prisma.user.update).toHaveBeenCalledOnce();
 
       const cookies = res.headers['set-cookie'] as unknown as string[];
       expect(cookies?.some((c) => c.startsWith('refreshToken=') && c.includes('HttpOnly'))).toBe(true);
@@ -58,14 +59,12 @@ describe('Auth Routes', () => {
     it('returns 401 when password is invalid', async () => {
       const passwordHash = await bcrypt.hash('StrongPass123!', 4);
 
-      vi.mocked(User.findOne).mockReturnValue({
-        select: vi.fn().mockResolvedValue({
-          _id: 'user-1',
-          email: 'hr@company.com',
-          passwordHash,
-          role: 'hr_manager',
-          isActive: true,
-        }),
+      vi.mocked(prisma.user.findUnique).mockResolvedValue({
+        id: 'user-1',
+        email: 'hr@company.com',
+        passwordHash,
+        role: 'hr_manager',
+        isActive: true,
       } as never);
 
       const res = await request(app)
@@ -79,14 +78,12 @@ describe('Auth Routes', () => {
     it('returns 403 when account is inactive', async () => {
       const passwordHash = await bcrypt.hash('StrongPass123!', 4);
 
-      vi.mocked(User.findOne).mockReturnValue({
-        select: vi.fn().mockResolvedValue({
-          _id: 'user-1',
-          email: 'inactive@company.com',
-          passwordHash,
-          role: 'employee',
-          isActive: false,
-        }),
+      vi.mocked(prisma.user.findUnique).mockResolvedValue({
+        id: 'user-1',
+        email: 'inactive@company.com',
+        passwordHash,
+        role: 'employee',
+        isActive: false,
       } as never);
 
       const res = await request(app)
@@ -115,7 +112,7 @@ describe('Auth Routes', () => {
         { expiresIn: '7d' },
       );
 
-      vi.mocked(User.findByIdAndUpdate).mockResolvedValue(null as never);
+      vi.mocked(prisma.user.update).mockResolvedValue({} as never);
 
       const res = await request(app)
         .post('/api/auth/logout')
@@ -123,8 +120,9 @@ describe('Auth Routes', () => {
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
-      expect(User.findByIdAndUpdate).toHaveBeenCalledWith('user-1', {
-        refreshTokenHash: null,
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { refreshTokenHash: null },
       });
     });
   });

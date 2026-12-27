@@ -1,22 +1,22 @@
-import mongoose from 'mongoose';
-import { env } from './env.js';
+import { PrismaClient } from '@prisma/client';
+
+export const prisma = new PrismaClient();
 
 export async function connectDatabase(): Promise<void> {
-  mongoose.connection.on('connected', () => {
-    console.log('MongoDB connected');
-  });
-
-  mongoose.connection.on('error', (err) => {
-    console.error('MongoDB connection error:', err);
-  });
-
-  mongoose.connection.on('disconnected', () => {
-    console.log('MongoDB disconnected');
-  });
-
-  await mongoose.connect(env.MONGODB_URI);
+  await prisma.$connect();
+  console.log('PostgreSQL connected');
 }
 
 export async function disconnectDatabase(): Promise<void> {
-  await mongoose.disconnect();
+  await prisma.$disconnect();
+  console.log('PostgreSQL disconnected');
+}
+
+export async function isDatabaseConnected(): Promise<boolean> {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    return true;
+  } catch {
+    return false;
+  }
 }

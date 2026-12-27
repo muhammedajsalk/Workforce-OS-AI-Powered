@@ -1,8 +1,8 @@
+import { Prisma } from '@prisma/client';
 import { Request } from 'express';
+import { prisma } from '../../config/database.js';
 import { buildScopeFilter } from '../../middleware/scope.middleware.js';
 import { AppError } from '../../utils/app-error.js';
-import { User } from '../auth/user.model.js';
-import { Employee, IEmployee } from './employee.model.js';
 import {
   CreateEmployeeInput,
   ListEmployeesQuery,
@@ -12,63 +12,75 @@ import {
 
 type AuthUser = NonNullable<Request['user']>;
 
-export async function createEmployee(input: CreateEmployeeInput): Promise<IEmployee> {
+export async function createEmployee(input: CreateEmployeeInput) {
   if (input.userId) {
-    const user = await User.findById(input.userId);
+    const user = await prisma.user.findUnique({
+      where: { id: input.userId },
+      include: { employee: { select: { id: true } } },
+    });
     if (!user) {
       throw new AppError('User account not found', 404, 'USER_NOT_FOUND');
     }
-    if (user.employeeId) {
+    if (user.employee) {
       throw new AppError('User account is already linked to an employee', 409, 'USER_ALREADY_LINKED');
     }
   }
 
-  const employee = await Employee.create(input);
+  const employee = await prisma.employee.create({
+    data: {
+      ...input,
+      employeeCode: input.employeeCode.toUpperCase(),
+    },
+  });
 
-  if (input.userId) {
-    await User.findByIdAndUpdate(input.userId, {
-      employeeId: employee._id,
-      ...(employee.departmentId ? { departmentId: employee.departmentId } : {}),
+  if (input.userId && employee.departmentId) {
+    await prisma.user.update({
+      where: { id: input.userId },
+      data: { departmentId: employee.departmentId },
     });
   }
 
   return employee;
 }
 
-export async function listEmployees(
-  query: ListEmployeesQuery,
-  user: AuthUser,
-): Promise<{
-  items: IEmployee[];
-  pagination: { page: number; limit: number; total: number; totalPages: number };
-}> {
+export async function listEmployees(query: ListEmployeesQuery, user: AuthUser) {
   const scopeFilter = buildScopeFilter(user);
-  const filter: Record<string, unknown> = { ...scopeFilter };
+  const where: Prisma.EmployeeWhereInput = {};
 
-  if (query.departmentId && !scopeFilter.departmentId) {
-    filter.departmentId = query.departmentId;
+  if (scopeFilter.departmentId) {
+    where.departmentId = scopeFilter.departmentId;
+  } else if (query.departmentId) {
+    where.departmentId = query.departmentId;
+  }
+
+  if (scopeFilter.userId) {
+    where.userId = scopeFilter.userId;
   }
   if (query.status) {
-    filter.status = query.status;
+    where.status = query.status;
   }
   if (query.employmentType) {
-    filter.employmentType = query.employmentType;
+    where.employmentType = query.employmentType;
   }
   if (query.search) {
-    const regex = new RegExp(query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    filter.$or = [
-      { firstName: regex },
-      { lastName: regex },
-      { email: regex },
-      { employeeCode: regex },
+    where.OR = [
+      { firstName: { contains: query.search, mode: 'insensitive' } },
+      { lastName: { contains: query.search, mode: 'insensitive' } },
+      { email: { contains: query.search, mode: 'insensitive' } },
+      { employeeCode: { contains: query.search, mode: 'insensitive' } },
     ];
   }
 
   const skip = (query.page - 1) * query.limit;
 
   const [items, total] = await Promise.all([
-    Employee.find(filter).sort({ createdAt: -1 }).skip(skip).limit(query.limit),
-    Employee.countDocuments(filter),
+    prisma.employee.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip,
+      take: query.limit,
+    }),
+    prisma.employee.count({ where }),
   ]);
 
   return {
@@ -82,73 +94,75 @@ export async function listEmployees(
   };
 }
 
-export async function getEmployeeById(id: string, user: AuthUser): Promise<IEmployee> {
-  const employee = await Employee.findById(id);
+export async function getEmployeeById(id: string, user: AuthUser) {
+  const employee = await prisma.employee.findUnique({ where: { id } });
   if (!employee) {
     throw new AppError('Employee not found', 404, 'EMPLOYEE_NOT_FOUND');
   }
 
-  if (
-    user.role === 'department_manager' &&
-    employee.departmentId?.toString() !== user.departmentId
-  ) {
+  if (user.role === 'department_manager' && employee.departmentId !== user.departmentId) {
     throw new AppError('Access restricted to your assigned department', 403, 'FORBIDDEN');
   }
 
-  if (user.role === 'employee' && employee.userId?.toString() !== user.id) {
+  if (user.role === 'employee' && employee.userId !== user.id) {
     throw new AppError('Access restricted to your own employee record', 403, 'FORBIDDEN');
   }
 
   return employee;
 }
 
-export async function updateEmployee(
-  id: string,
-  input: UpdateEmployeeInput,
-): Promise<IEmployee> {
-  const employee = await Employee.findByIdAndUpdate(id, input, {
-    new: true,
-    runValidators: true,
+export async function updateEmployee(id: string, input: UpdateEmployeeInput) {
+  const existing = await prisma.employee.findUnique({ where: { id } });
+  if (!existing) {
+    throw new AppError('Employee not found', 404, 'EMPLOYEE_NOT_FOUND');
+  }
+
+  const employee = await prisma.employee.update({
+    where: { id },
+    data: {
+      ...input,
+      ...(input.employeeCode ? { employeeCode: input.employeeCode.toUpperCase() } : {}),
+    },
   });
 
-  if (!employee) {
-    throw new AppError('Employee not found', 404, 'EMPLOYEE_NOT_FOUND');
-  }
-
   if (input.departmentId && employee.userId) {
-    await User.findByIdAndUpdate(employee.userId, { departmentId: input.departmentId });
-  }
-
-  return employee;
-}
-
-export async function updateEmployeeStatus(
-  id: string,
-  input: UpdateEmployeeStatusInput,
-): Promise<IEmployee> {
-  const employee = await Employee.findByIdAndUpdate(
-    id,
-    { status: input.status },
-    { new: true, runValidators: true },
-  );
-
-  if (!employee) {
-    throw new AppError('Employee not found', 404, 'EMPLOYEE_NOT_FOUND');
-  }
-
-  if (employee.userId) {
-    await User.findByIdAndUpdate(employee.userId, {
-      isActive: input.status !== 'terminated',
+    await prisma.user.update({
+      where: { id: employee.userId },
+      data: { departmentId: input.departmentId },
     });
   }
 
   return employee;
 }
 
-export async function linkUserAccount(employeeId: string, userId: string): Promise<IEmployee> {
+export async function updateEmployeeStatus(id: string, input: UpdateEmployeeStatusInput) {
+  const existing = await prisma.employee.findUnique({ where: { id } });
+  if (!existing) {
+    throw new AppError('Employee not found', 404, 'EMPLOYEE_NOT_FOUND');
+  }
+
+  const employee = await prisma.employee.update({
+    where: { id },
+    data: { status: input.status },
+  });
+
+  if (employee.userId) {
+    await prisma.user.update({
+      where: { id: employee.userId },
+      data: { isActive: input.status !== 'terminated' },
+    });
+  }
+
+  return employee;
+}
+
+export async function linkUserAccount(employeeId: string, userId: string) {
   const [employee, user] = await Promise.all([
-    Employee.findById(employeeId),
-    User.findById(userId),
+    prisma.employee.findUnique({ where: { id: employeeId } }),
+    prisma.user.findUnique({
+      where: { id: userId },
+      include: { employee: { select: { id: true } } },
+    }),
   ]);
 
   if (!employee) {
@@ -157,34 +171,33 @@ export async function linkUserAccount(employeeId: string, userId: string): Promi
   if (!user) {
     throw new AppError('User account not found', 404, 'USER_NOT_FOUND');
   }
-  if (employee.userId && employee.userId.toString() !== userId) {
+  if (employee.userId && employee.userId !== userId) {
     throw new AppError('Employee is already linked to another user', 409, 'EMPLOYEE_ALREADY_LINKED');
   }
-  if (user.employeeId && user.employeeId.toString() !== employeeId) {
+  if (user.employee && user.employee.id !== employeeId) {
     throw new AppError('User account is already linked to another employee', 409, 'USER_ALREADY_LINKED');
   }
 
-  employee.userId = user._id;
-  await employee.save();
+  const updated = await prisma.employee.update({
+    where: { id: employeeId },
+    data: { userId },
+  });
 
-  user.employeeId = employee._id;
   if (employee.departmentId) {
-    user.departmentId = employee.departmentId;
+    await prisma.user.update({
+      where: { id: userId },
+      data: { departmentId: employee.departmentId },
+    });
   }
-  await user.save();
 
-  return employee;
+  return updated;
 }
 
 export async function deleteEmployee(id: string): Promise<void> {
-  const employee = await Employee.findByIdAndDelete(id);
-  if (!employee) {
+  const existing = await prisma.employee.findUnique({ where: { id } });
+  if (!existing) {
     throw new AppError('Employee not found', 404, 'EMPLOYEE_NOT_FOUND');
   }
 
-  if (employee.userId) {
-    await User.findByIdAndUpdate(employee.userId, {
-      employeeId: null,
-    });
-  }
+  await prisma.employee.delete({ where: { id } });
 }

@@ -4,5 +4,8 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     exclude: ['dist/**', 'node_modules/**'],
+    env: {
+      DATABASE_URL: 'postgresql://test:test@localhost:5432/workforce_os_test',
+    },
   },
 });

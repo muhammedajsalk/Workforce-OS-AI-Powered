@@ -3,12 +3,15 @@ import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../user.model.js', () => ({
-  User: {
-    findById: vi.fn(),
+vi.mock('../../../config/database.js', () => ({
+  prisma: {
+    user: {
+      findUnique: vi.fn(),
+    },
   },
 }));
 
+import { prisma } from '../../../config/database.js';
 import { env } from '../../../config/env.js';
 import { authenticate } from '../../../middleware/auth.middleware.js';
 import { requirePermissions, requireRoles } from '../../../middleware/authorize.middleware.js';
@@ -19,7 +22,7 @@ import {
   requireSelfOrRoles,
 } from '../../../middleware/scope.middleware.js';
 import { PERMISSIONS } from '../permissions.js';
-import { User, UserRole } from '../user.model.js';
+import { UserRole } from '../user.model.js';
 
 function createTestApp() {
   const app = express();
@@ -77,15 +80,13 @@ function mockAuthUser(user: {
   departmentId?: string;
   employeeId?: string;
 }) {
-  vi.mocked(User.findById).mockReturnValue({
-    select: vi.fn().mockResolvedValue({
-      _id: user.id,
-      email: user.email,
-      role: user.role,
-      isActive: user.isActive ?? true,
-      departmentId: user.departmentId,
-      employeeId: user.employeeId,
-    }),
+  vi.mocked(prisma.user.findUnique).mockResolvedValue({
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    isActive: user.isActive ?? true,
+    departmentId: user.departmentId ?? null,
+    employee: user.employeeId ? { id: user.employeeId } : null,
   } as never);
 
   return jwt.sign(
@@ -205,7 +206,7 @@ describe('Authorization & Scope Middleware', () => {
     expect(otherRes.status).toBe(403);
   });
 
-  it('builds correct MongoDB scope filters per role', () => {
+  it('builds correct scope filters per role', () => {
     expect(
       buildScopeFilter({ id: 'a1', email: 'a@c.com', role: 'admin' }),
     ).toEqual({});

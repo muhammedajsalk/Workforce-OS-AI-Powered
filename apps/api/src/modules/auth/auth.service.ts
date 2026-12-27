@@ -1,9 +1,10 @@
 import bcrypt from 'bcryptjs';
 import jwt, { SignOptions } from 'jsonwebtoken';
+import { prisma } from '../../config/database.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../utils/app-error.js';
 import { LoginInput } from './auth.schema.js';
-import { User, UserRole } from './user.model.js';
+import { UserRole } from './user.model.js';
 
 export interface AuthTokenPayload {
   sub: string;
@@ -26,9 +27,9 @@ function signToken(payload: AuthTokenPayload, secret: string, expiresIn: string)
 }
 
 export async function loginUser(input: LoginInput): Promise<LoginResult> {
-  const user = await User.findOne({ email: input.email.toLowerCase() }).select(
-    '+passwordHash +refreshTokenHash',
-  );
+  const user = await prisma.user.findUnique({
+    where: { email: input.email.toLowerCase() },
+  });
 
   if (!user) {
     throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
@@ -43,31 +44,34 @@ export async function loginUser(input: LoginInput): Promise<LoginResult> {
     throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
   }
 
-  const userId = user._id.toString();
-
   const accessToken = signToken(
-    { sub: userId, role: user.role, type: 'access' },
+    { sub: user.id, role: user.role as UserRole, type: 'access' },
     env.JWT_ACCESS_SECRET,
     env.JWT_ACCESS_EXPIRES_IN,
   );
 
   const refreshToken = signToken(
-    { sub: userId, role: user.role, type: 'refresh' },
+    { sub: user.id, role: user.role as UserRole, type: 'refresh' },
     env.JWT_REFRESH_SECRET,
     env.JWT_REFRESH_EXPIRES_IN,
   );
 
-  user.refreshTokenHash = await bcrypt.hash(refreshToken, 10);
-  user.lastLoginAt = new Date();
-  await user.save();
+  const refreshTokenHash = await bcrypt.hash(refreshToken, 10);
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      refreshTokenHash,
+      lastLoginAt: new Date(),
+    },
+  });
 
   return {
     accessToken,
     refreshToken,
     user: {
-      id: userId,
+      id: user.id,
       email: user.email,
-      role: user.role,
+      role: user.role as UserRole,
     },
   };
 }
@@ -80,7 +84,10 @@ export async function logoutUser(refreshToken?: string): Promise<void> {
   try {
     const decoded = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET) as AuthTokenPayload;
     if (decoded.sub) {
-      await User.findByIdAndUpdate(decoded.sub, { refreshTokenHash: null });
+      await prisma.user.update({
+        where: { id: decoded.sub },
+        data: { refreshTokenHash: null },
+      });
     }
   } catch {
     // Token is already invalid or expired; cookie will still be cleared.

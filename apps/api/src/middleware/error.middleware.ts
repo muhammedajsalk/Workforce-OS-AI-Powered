@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from 'express';
-import mongoose from 'mongoose';
+import { Prisma } from '@prisma/client';
 import { ZodError } from 'zod';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
@@ -30,27 +30,24 @@ export function errorHandler(
     code = 'VALIDATION_ERROR';
     message = 'Request validation failed';
     details = err.flatten().fieldErrors;
-  } else if (err instanceof mongoose.Error.ValidationError) {
+  } else if (err instanceof Prisma.PrismaClientValidationError) {
     statusCode = 400;
     code = 'DATABASE_VALIDATION_ERROR';
     message = 'Database validation failed';
-    details = Object.values(err.errors).map((e) => ({
-      field: e.path,
-      message: e.message,
-    }));
-  } else if (err instanceof mongoose.Error.CastError) {
-    statusCode = 400;
-    code = 'INVALID_ID';
-    message = `Invalid ${err.path}: ${String(err.value)}`;
-  } else if (
-    typeof err === 'object' &&
-    err !== null &&
-    'code' in err &&
-    (err as { code?: number }).code === 11000
-  ) {
-    statusCode = 409;
-    code = 'DUPLICATE_KEY';
-    message = 'Resource already exists';
+  } else if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === 'P2002') {
+      statusCode = 409;
+      code = 'DUPLICATE_KEY';
+      message = 'Resource already exists';
+    } else if (err.code === 'P2025') {
+      statusCode = 404;
+      code = 'NOT_FOUND';
+      message = 'Resource not found';
+    } else if (err.code === 'P2003') {
+      statusCode = 400;
+      code = 'INVALID_REFERENCE';
+      message = 'Invalid relational reference';
+    }
   }
 
   const logPayload = {

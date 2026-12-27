@@ -2,8 +2,8 @@ import express, { Application, Request, Response } from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import helmet from 'helmet';
-import mongoose from 'mongoose';
 import { pinoHttp } from 'pino-http';
+import { isDatabaseConnected } from './config/database.js';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
@@ -31,21 +31,13 @@ app.use(
   }),
 );
 
-app.get('/health', (_req: Request, res: Response) => {
-  const dbStateMap: Record<number, string> = {
-    0: 'disconnected',
-    1: 'connected',
-    2: 'connecting',
-    3: 'disconnecting',
-  };
-
-  const readyState = mongoose.connection.readyState;
-  const isConnected = readyState === 1;
+app.get('/health', async (_req: Request, res: Response) => {
+  const isConnected = await isDatabaseConnected();
 
   res.status(isConnected ? 200 : 503).json({
     status: isConnected ? 'ok' : 'degraded',
     service: 'workforce-os-api',
-    database: dbStateMap[readyState] ?? 'unknown',
+    database: isConnected ? 'connected' : 'disconnected',
     uptime: process.uptime(),
     timestamp: new Date().toISOString(),
   });
