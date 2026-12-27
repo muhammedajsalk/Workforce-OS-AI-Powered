@@ -21,11 +21,12 @@ interface NavItem {
   label: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
+  roles?: UserRole[];
 }
 
 const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/', icon: LayoutDashboard },
-  { label: 'Employees', href: '#employees', icon: Users },
+  { label: 'Employees', href: '/employees', icon: Users, roles: ['admin', 'hr_manager'] },
   { label: 'Departments', href: '#departments', icon: Building2 },
   { label: 'Attendance', href: '#attendance', icon: Clock },
   { label: 'Approvals', href: '#approvals', icon: CheckSquare },
@@ -92,7 +93,7 @@ export function AppShell({
         </div>
 
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.filter((item) => !item.roles || item.roles.includes(userRole)).map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
             return (
