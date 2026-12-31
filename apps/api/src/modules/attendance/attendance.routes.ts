@@ -7,12 +7,21 @@ import {
   checkInHandler,
   checkOutHandler,
   createAttendanceEventHandler,
+  createCorrectionRequestHandler,
+  decideCorrectionRequestHandler,
   getMyAttendanceHandler,
+  listAllAttendanceHandler,
+  listAttendanceAuditHandler,
+  listCorrectionRequestsHandler,
 } from './attendance.controller.js';
 import {
   createAttendanceEventSchema,
+  createCorrectionRequestSchema,
+  decideCorrectionRequestSchema,
   emptyAttendanceActionSchema,
   getMyAttendanceSchema,
+  listAllAttendanceSchema,
+  listCorrectionRequestsSchema,
 } from './attendance.schema.js';
 
 const router = Router();
@@ -45,6 +54,40 @@ router.get(
   requirePermissions(PERMISSIONS.ATTENDANCE_READ_OWN),
   validate(getMyAttendanceSchema),
   getMyAttendanceHandler,
+);
+
+router.get(
+  '/',
+  requirePermissions(PERMISSIONS.ATTENDANCE_READ_ALL),
+  validate(listAllAttendanceSchema),
+  listAllAttendanceHandler,
+);
+
+router.post(
+  '/correction-requests',
+  requirePermissions(PERMISSIONS.ATTENDANCE_WRITE_OWN),
+  validate(createCorrectionRequestSchema),
+  createCorrectionRequestHandler,
+);
+
+router.get(
+  '/correction-requests',
+  requirePermissions(PERMISSIONS.ATTENDANCE_CORRECT),
+  validate(listCorrectionRequestsSchema),
+  listCorrectionRequestsHandler,
+);
+
+router.post(
+  '/correction-requests/:id/decision',
+  requirePermissions(PERMISSIONS.ATTENDANCE_CORRECT),
+  validate(decideCorrectionRequestSchema),
+  decideCorrectionRequestHandler,
+);
+
+router.get(
+  '/audit',
+  requirePermissions(PERMISSIONS.AUDIT_READ),
+  listAttendanceAuditHandler,
 );
 
 export default router;

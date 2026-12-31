@@ -43,6 +43,8 @@ model User {
   employee   Employee?
   department Department? @relation("UserDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
   managedDepartments Department[] @relation("DepartmentManager")
+  reviewedCorrections AttendanceCorrectionRequest[] @relation("CorrectionReviewer")
+  attendanceAuditLogs AttendanceAuditLog[]
 
   @@index([role])
   @@index([departmentId])
@@ -84,9 +86,10 @@ model Employee {
 
   user       User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
   department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  attendances      Attendance[]
-  attendanceEvents AttendanceEvent[]
-  shiftAssignments ShiftAssignment[]
+  attendances        Attendance[]
+  attendanceEvents   AttendanceEvent[]
+  shiftAssignments   ShiftAssignment[]
+  correctionRequests AttendanceCorrectionRequest[]
 
   @@index([departmentId])
   @@index([status])
@@ -115,8 +118,10 @@ model Attendance {
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
-  employee Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  events   AttendanceEvent[]
+  employee           Employee                      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  events             AttendanceEvent[]
+  correctionRequests AttendanceCorrectionRequest[]
+  auditLogs          AttendanceAuditLog[]
 
   @@unique([employeeId, attendanceDate])
   @@index([attendanceDate])
@@ -190,4 +195,51 @@ model CompanyHoliday {
   isOptional  Boolean  @default(false)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+enum CorrectionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model AttendanceCorrectionRequest {
+  id                  String              @id @default(cuid())
+  attendanceId        String
+  employeeId          String
+  requestedEventType  AttendanceEventType
+  requestedOccurredAt DateTime
+  reason              String
+  status              CorrectionStatus    @default(PENDING)
+  originalValue       Json?
+  correctedValue      Json?
+  reviewedByUserId    String?
+  reviewComment       String?
+  reviewedAt          DateTime?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  attendance Attendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+  employee   Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  reviewedBy User?      @relation("CorrectionReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([employeeId, createdAt])
+}
+
+model AttendanceAuditLog {
+  id             String   @id @default(cuid())
+  attendanceId   String
+  actorUserId    String
+  action         String
+  reason         String
+  originalValue  Json?
+  correctedValue Json?
+  createdAt      DateTime @default(now())
+
+  attendance Attendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+  actor      User       @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+
+  @@index([attendanceId, createdAt])
+  @@index([createdAt])
 }
