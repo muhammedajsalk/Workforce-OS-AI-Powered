@@ -83,7 +83,54 @@ model Employee {
 
   user       User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
   department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  attendances      Attendance[]
+  attendanceEvents AttendanceEvent[]
 
   @@index([departmentId])
   @@index([status])
+}
+
+enum AttendanceEventType {
+  IN
+  OUT
+}
+
+enum AttendanceState {
+  NOT_CHECKED_IN
+  CHECKED_IN
+  CHECKED_OUT
+}
+
+model Attendance {
+  id                 String          @id @default(cuid())
+  employeeId         String
+  attendanceDate     DateTime        @db.Date
+  currentState       AttendanceState @default(NOT_CHECKED_IN)
+  firstCheckInAt     DateTime?
+  lastCheckOutAt     DateTime?
+  totalWorkedMinutes Int             @default(0)
+  version            Int             @default(0)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  employee Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  events   AttendanceEvent[]
+
+  @@unique([employeeId, attendanceDate])
+  @@index([attendanceDate])
+}
+
+model AttendanceEvent {
+  id           String              @id @default(cuid())
+  attendanceId String
+  employeeId   String
+  eventType    AttendanceEventType
+  occurredAt   DateTime            @default(now())
+  createdAt    DateTime            @default(now())
+
+  attendance Attendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+  employee   Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([attendanceId, occurredAt])
+  @@index([employeeId, occurredAt])
 }
