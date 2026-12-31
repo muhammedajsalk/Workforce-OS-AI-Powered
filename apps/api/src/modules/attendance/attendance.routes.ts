@@ -11,6 +11,7 @@ import {
   createGeofenceHandler,
   decideCorrectionRequestHandler,
   decideDepartmentCorrectionRequestHandler,
+  getAttendanceReportHandler,
   getMyAttendanceHandler,
   issueQrTokenHandler,
   listAllAttendanceHandler,
@@ -171,5 +172,7 @@ router.post(
   requirePermissions(PERMISSIONS.ATTENDANCE_CORRECT),
   reviewSecurityFlagHandler,
 );
+
+router.get('/reports', getAttendanceReportHandler);
 
 export default router;

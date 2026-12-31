@@ -317,6 +317,54 @@ export const attendanceApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['Attendance'],
     }),
+    getAttendanceReport: builder.query<
+      {
+        summary: {
+          totalRecords: number;
+          totalWorkedMinutes: number;
+          incompleteInPage: number;
+        };
+        departmentBreakdown: {
+          departmentName: string;
+          records: number;
+          workedMinutes: number;
+          incomplete: number;
+        }[];
+        records: OrgAttendanceRecord[];
+        pagination: {
+          page: number;
+          limit: number;
+          total: number;
+          totalPages: number;
+        };
+      },
+      { from?: string; to?: string; departmentId?: string; page?: number; limit?: number } | void
+    >({
+      query: (params) => {
+        const search = new URLSearchParams();
+        if (params?.from) search.set('from', params.from);
+        if (params?.to) search.set('to', params.to);
+        if (params?.departmentId) search.set('departmentId', params.departmentId);
+        if (params?.page) search.set('page', String(params.page));
+        if (params?.limit) search.set('limit', String(params.limit));
+        const qs = search.toString();
+        return `/api/v1/attendance/reports${qs ? `?${qs}` : ''}`;
+      },
+      transformResponse: (res: {
+        data: {
+          summary: { totalRecords: number; totalWorkedMinutes: number; incompleteInPage: number };
+          departmentBreakdown: {
+            departmentName: string;
+            records: number;
+            workedMinutes: number;
+            incomplete: number;
+          }[];
+          records: OrgAttendanceRecord[];
+          pagination: { page: number; limit: number; total: number; totalPages: number };
+        };
+      }) => res.data,
+      providesTags: ['Attendance'],
+    }),
   }),
 });
 
@@ -339,4 +387,5 @@ export const {
   useUpdateDeviceApprovalMutation,
   useListSecurityFlagsQuery,
   useReviewSecurityFlagMutation,
+  useGetAttendanceReportQuery,
 } = attendanceApi;
