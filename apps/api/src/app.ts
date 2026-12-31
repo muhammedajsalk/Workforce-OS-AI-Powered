@@ -11,6 +11,7 @@ import authRoutes from './modules/auth/auth.routes.js';
 import attendanceRoutes from './modules/attendance/attendance.routes.js';
 import departmentRoutes from './modules/departments/department.routes.js';
 import employeeRoutes from './modules/employees/employee.routes.js';
+import shiftRoutes from './modules/shifts/shift.routes.js';
 
 const app: Application = express();
 
@@ -47,6 +48,7 @@ app.get('/health', async (_req: Request, res: Response) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/v1/attendance', attendanceRoutes);
+app.use('/api/v1/shifts', shiftRoutes);
 app.use('/api/departments', departmentRoutes);
 app.use('/api/employees', employeeRoutes);
 
