@@ -8,15 +8,24 @@ import {
   checkOutHandler,
   createAttendanceEventHandler,
   createCorrectionRequestHandler,
+  createGeofenceHandler,
   decideCorrectionRequestHandler,
   decideDepartmentCorrectionRequestHandler,
   getMyAttendanceHandler,
+  issueQrTokenHandler,
   listAllAttendanceHandler,
   listAttendanceAuditHandler,
   listCorrectionRequestsHandler,
   listDepartmentAttendanceHandler,
   listDepartmentCorrectionRequestsHandler,
+  listDevicesHandler,
+  listGeofencesHandler,
+  listSecurityFlagsHandler,
+  reviewSecurityFlagHandler,
+  updateDeviceHandler,
+  verifyQrScanHandler,
 } from './attendance.controller.js';
+import { attendanceRateLimit } from './attendance.verification.js';
 import {
   createAttendanceEventSchema,
   createCorrectionRequestSchema,
@@ -112,6 +121,55 @@ router.post(
   requirePermissions(PERMISSIONS.ATTENDANCE_READ_DEPARTMENT, PERMISSIONS.APPROVALS_MANAGE),
   validate(decideCorrectionRequestSchema),
   decideDepartmentCorrectionRequestHandler,
+);
+
+router.post(
+  '/verify-scan',
+  requirePermissions(PERMISSIONS.ATTENDANCE_WRITE_OWN),
+  attendanceRateLimit(15, 60_000),
+  verifyQrScanHandler,
+);
+
+router.post(
+  '/security/qr-token',
+  requirePermissions(PERMISSIONS.ATTENDANCE_CORRECT),
+  issueQrTokenHandler,
+);
+
+router.get(
+  '/security/geofences',
+  requirePermissions(PERMISSIONS.POLICIES_READ),
+  listGeofencesHandler,
+);
+
+router.post(
+  '/security/geofences',
+  requirePermissions(PERMISSIONS.POLICIES_WRITE),
+  createGeofenceHandler,
+);
+
+router.get(
+  '/security/devices',
+  requirePermissions(PERMISSIONS.ATTENDANCE_READ_ALL),
+  listDevicesHandler,
+);
+
+router.patch(
+  '/security/devices/:id',
+  requirePermissions(PERMISSIONS.ATTENDANCE_CORRECT),
+  updateDeviceHandler,
+);
+
+router.get(
+  '/security/flags',
+  requirePermissions(PERMISSIONS.ATTENDANCE_READ_ALL),
+  listSecurityFlagsHandler,
+);
+
+router.post(
+  '/security/flags/:id/review',
+  requirePermissions(PERMISSIONS.ATTENDANCE_CORRECT),
+  reviewSecurityFlagHandler,
 );
 
 export default router;

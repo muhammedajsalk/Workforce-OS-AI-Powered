@@ -90,6 +90,8 @@ model Employee {
   attendanceEvents   AttendanceEvent[]
   shiftAssignments   ShiftAssignment[]
   correctionRequests AttendanceCorrectionRequest[]
+  devices            EmployeeDevice[]
+  securityFlags      AttendanceSecurityFlag[]
 
   @@index([departmentId])
   @@index([status])
@@ -242,4 +244,64 @@ model AttendanceAuditLog {
 
   @@index([attendanceId, createdAt])
   @@index([createdAt])
+}
+
+model OfficeGeofence {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  latitude     Float
+  longitude    Float
+  radiusMeters Int      @default(150)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model EmployeeDevice {
+  id                String   @id @default(cuid())
+  employeeId        String
+  deviceFingerprint String
+  deviceName        String?
+  isApproved        Boolean  @default(false)
+  lastSeenAt        DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, deviceFingerprint])
+  @@index([employeeId])
+}
+
+model UsedQrToken {
+  id        String   @id @default(cuid())
+  jti       String   @unique
+  employeeId String
+  usedAt    DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+enum SecurityFlagStatus {
+  PENDING
+  REVIEWED
+  DISMISSED
+}
+
+model AttendanceSecurityFlag {
+  id               String             @id @default(cuid())
+  employeeId       String
+  flagType         String
+  severity         String             @default("MEDIUM")
+  details          Json?
+  status           SecurityFlagStatus @default(PENDING)
+  reviewedByUserId String?
+  reviewedAt       DateTime?
+  createdAt        DateTime           @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([employeeId, createdAt])
 }

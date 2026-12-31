@@ -4,6 +4,11 @@ import { logger } from '../../config/logger.js';
 import { AppError } from '../../utils/app-error.js';
 import { calculateAttendanceSummary } from './attendance.calculator.js';
 import {
+  calculateDistanceMeters,
+  generateQrToken,
+  verifyQrToken,
+} from './attendance.verification.js';
+import {
   CreateCorrectionRequestInput,
   DecideCorrectionRequestInput,
   GetMyAttendanceQuery,
@@ -600,4 +605,180 @@ export async function decideDepartmentCorrectionRequest(
   }
 
   return decideCorrectionRequest(actor, id, input);
+}
+
+export async function verifyQrScanAndRecord(
+  actor: AttendanceActor,
+  input: {
+    qrToken: string;
+    eventType: AttendanceEventType;
+    latitude?: number;
+    longitude?: number;
+    deviceFingerprint?: string;
+    deviceName?: string;
+  },
+) {
+  if (!actor.employeeId) {
+    throw new AppError('Employee profile is required', 403, 'FORBIDDEN');
+  }
+
+  const payload = verifyQrToken(input.qrToken);
+
+  // Replay prevention
+  try {
+    await prisma.usedQrToken.create({
+      data: {
+        jti: payload.jti,
+        employeeId: actor.employeeId,
+        expiresAt: new Date(payload.exp * 1000),
+      },
+    });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      await prisma.attendanceSecurityFlag.create({
+        data: {
+          employeeId: actor.employeeId,
+          flagType: 'QR_REPLAY_ATTEMPT',
+          severity: 'HIGH',
+          details: { jti: payload.jti, officeId: payload.officeId },
+        },
+      });
+      throw new AppError('QR token has already been used', 409, 'QR_TOKEN_REPLAY');
+    }
+    throw err;
+  }
+
+  // Geofence check (enforced when an active office geofence is configured)
+  const geofence = await prisma.officeGeofence.findFirst({
+    where: { isActive: true },
+  });
+  if (geofence) {
+    if (input.latitude === undefined || input.longitude === undefined) {
+      await prisma.attendanceSecurityFlag.create({
+        data: {
+          employeeId: actor.employeeId,
+          flagType: 'LOCATION_MISSING',
+          severity: 'MEDIUM',
+          details: { geofenceName: geofence.name },
+        },
+      });
+      throw new AppError(
+        'Location access is required to check in or check out at this office.',
+        403,
+        'LOCATION_REQUIRED',
+      );
+    }
+
+    const distance = calculateDistanceMeters(
+      input.latitude,
+      input.longitude,
+      geofence.latitude,
+      geofence.longitude,
+    );
+    if (distance > geofence.radiusMeters) {
+      await prisma.attendanceSecurityFlag.create({
+        data: {
+          employeeId: actor.employeeId,
+          flagType: 'OUT_OF_GEOFENCE',
+          severity: 'HIGH',
+          details: {
+            geofenceName: geofence.name,
+            distanceMeters: Math.round(distance),
+            radiusMeters: geofence.radiusMeters,
+          },
+        },
+      });
+      throw new AppError(
+        `You are outside the ${geofence.name} geofence (${Math.round(distance)}m away, max ${geofence.radiusMeters}m).`,
+        403,
+        'OUT_OF_GEOFENCE',
+      );
+    }
+  }
+
+  // Risk indicator 2: Device fingerprint check
+  if (input.deviceFingerprint) {
+    const device = await prisma.employeeDevice.upsert({
+      where: {
+        employeeId_deviceFingerprint: {
+          employeeId: actor.employeeId,
+          deviceFingerprint: input.deviceFingerprint,
+        },
+      },
+      create: {
+        employeeId: actor.employeeId,
+        deviceFingerprint: input.deviceFingerprint,
+        deviceName: input.deviceName ?? 'Web Browser',
+        isApproved: false,
+      },
+      update: { lastSeenAt: new Date() },
+    });
+
+    if (!device.isApproved) {
+      await prisma.attendanceSecurityFlag.create({
+        data: {
+          employeeId: actor.employeeId,
+          flagType: 'UNREGISTERED_DEVICE',
+          severity: 'MEDIUM',
+          details: { deviceId: device.id, deviceName: device.deviceName },
+        },
+      });
+    }
+  }
+
+  return recordAttendanceEvent(actor, input.eventType);
+}
+
+export function issueOfficeQrToken(officeId = 'HQ') {
+  return generateQrToken(officeId, 60);
+}
+
+export async function listGeofences() {
+  return prisma.officeGeofence.findMany({ orderBy: { createdAt: 'desc' } });
+}
+
+export async function createGeofence(input: {
+  name: string;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+}) {
+  return prisma.officeGeofence.create({ data: input });
+}
+
+export async function listEmployeeDevices() {
+  return prisma.employeeDevice.findMany({
+    include: {
+      employee: { select: { employeeCode: true, firstName: true, lastName: true } },
+    },
+    orderBy: { lastSeenAt: 'desc' },
+  });
+}
+
+export async function updateDeviceApproval(id: string, isApproved: boolean) {
+  return prisma.employeeDevice.update({
+    where: { id },
+    data: { isApproved },
+  });
+}
+
+export async function listSecurityFlags() {
+  return prisma.attendanceSecurityFlag.findMany({
+    include: {
+      employee: { select: { employeeCode: true, firstName: true, lastName: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 100,
+  });
+}
+
+export async function reviewSecurityFlag(
+  actorUserId: string,
+  id: string,
+  status: 'REVIEWED' | 'DISMISSED',
+) {
+  return prisma.attendanceSecurityFlag.update({
+    where: { id },
+    data: { status, reviewedByUserId: actorUserId, reviewedAt: new Date() },
+  });
 }

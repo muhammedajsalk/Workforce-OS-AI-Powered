@@ -16,8 +16,10 @@ import { useLogoutMutation } from '@/features/auth/auth.api';
 import {
   AttendanceState,
   useGetMyAttendanceQuery,
-  useRecordAttendanceEventMutation,
+  useSubmitCorrectionRequestMutation,
+  useVerifyQrScanMutation,
 } from '@/features/attendance/attendance.api';
+import { QrScannerModal } from '@/features/attendance/QrScannerModal';
 import {
   calculateBreakMinutes,
   extractApiErrorMessage,
@@ -72,7 +74,21 @@ export default function AttendancePage() {
     { skip: !user },
   );
 
-  const [recordEvent, { isLoading: isMutating }] = useRecordAttendanceEventMutation();
+  const [verifyQrScan, { isLoading: isMutating }] = useVerifyQrScanMutation();
+  const [qrModalType, setQrModalType] = useState<'IN' | 'OUT' | null>(null);
+  const [qrTokenInput, setQrTokenInput] = useState('');
+  const autoVerifiedRef = React.useRef(false);
+  const [submitCorrection, { isLoading: isSubmittingCorrection }] =
+    useSubmitCorrectionRequestMutation();
+
+  const [correctionTarget, setCorrectionTarget] = useState<{
+    attendanceId: string;
+    dateLabel: string;
+    dateIso: string;
+  } | null>(null);
+  const [corrEventType, setCorrEventType] = useState<'IN' | 'OUT'>('OUT');
+  const [corrTime, setCorrTime] = useState('18:00');
+  const [corrReason, setCorrReason] = useState('');
 
   const todayRecord = useMemo(() => {
     if (!todayRecords || todayRecords.length === 0) return null;
@@ -84,33 +100,116 @@ export default function AttendancePage() {
   const breakMinutes = useMemo(() => calculateBreakMinutes(todayEvents), [todayEvents]);
   const workedMinutes = todayRecord?.totalWorkedMinutes ?? 0;
 
-  const canCheckIn = currentState !== 'CHECKED_IN' && !isMutating;
-  const canCheckOut = currentState === 'CHECKED_IN' && !isMutating;
+  const nextEventType: 'IN' | 'OUT' = currentState === 'CHECKED_IN' ? 'OUT' : 'IN';
 
-  async function handleAction(eventType: 'IN' | 'OUT') {
+  function getOptionalCoords(): Promise<{ latitude?: number; longitude?: number }> {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      return Promise.resolve({});
+    }
+    return new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) =>
+          resolve({
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+          }),
+        () => resolve({}),
+        { timeout: 3000, maximumAge: 60000 },
+      );
+    });
+  }
+
+  React.useEffect(() => {
+    if (!user || isTodayLoading || autoVerifiedRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const qrParam = params.get('qr');
+    if (!qrParam) return;
+    autoVerifiedRef.current = true;
+    const deviceFingerprint = `${navigator.platform}-${navigator.language}`;
+    getOptionalCoords().then((coords) =>
+      verifyQrScan({
+        qrToken: qrParam.trim(),
+        eventType: nextEventType,
+        ...coords,
+        deviceFingerprint,
+        deviceName: navigator.userAgent.slice(0, 60),
+      })
+        .unwrap()
+        .then((result) => {
+          const timeLabel = formatTime(result.event.occurredAt);
+          setActionSuccess(
+            nextEventType === 'IN'
+              ? `QR Verified: Checked in at ${timeLabel}.`
+              : `QR Verified: Checked out at ${timeLabel}.`,
+          );
+          window.history.replaceState({}, '', '/attendance');
+        })
+        .catch((err) => {
+          setActionError(extractApiErrorMessage(err, 'QR verification failed.'));
+        }),
+    );
+  }, [user, isTodayLoading, nextEventType, verifyQrScan]);
+
+  async function handleOpenScanner() {
+    setActionError(null);
+    setActionSuccess(null);
+    setQrTokenInput('');
+    setQrModalType(nextEventType);
+  }
+
+  async function submitQrToken(token: string) {
+    if (!qrModalType) return;
     setActionError(null);
     setActionSuccess(null);
     try {
-      const result = await recordEvent({ eventType }).unwrap();
+      const deviceFingerprint =
+        typeof navigator !== 'undefined'
+          ? `${navigator.platform}-${navigator.language}`
+          : 'web-client';
+      const coords = await getOptionalCoords();
+      const result = await verifyQrScan({
+        qrToken: token,
+        eventType: qrModalType,
+        ...coords,
+        deviceFingerprint,
+        deviceName: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 60) : 'Web',
+      }).unwrap();
       const timeLabel = formatTime(result.event.occurredAt);
       setActionSuccess(
-        eventType === 'IN'
-          ? `Checked in successfully at ${timeLabel}.`
-          : `Checked out successfully at ${timeLabel}.`,
+        qrModalType === 'IN'
+          ? `QR Verified: Checked in at ${timeLabel}.`
+          : `QR Verified: Checked out at ${timeLabel}.`,
       );
+      setQrModalType(null);
     } catch (err) {
-      setActionError(
-        extractApiErrorMessage(
-          err,
-          `Failed to record ${eventType === 'IN' ? 'check-in' : 'check-out'}.`,
-        ),
-      );
+      setActionError(extractApiErrorMessage(err, 'QR verification failed.'));
     }
   }
 
   async function handleLogout() {
     await logout();
     router.replace('/login');
+  }
+
+  async function handleCorrectionSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!correctionTarget) return;
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const occurredAt = new Date(`${correctionTarget.dateIso}T${corrTime}:00.000Z`).toISOString();
+      await submitCorrection({
+        attendanceId: correctionTarget.attendanceId,
+        requestedEventType: corrEventType,
+        requestedOccurredAt: occurredAt,
+        reason: corrReason,
+      }).unwrap();
+      setActionSuccess(`Correction request submitted for ${correctionTarget.dateLabel}.`);
+      setCorrectionTarget(null);
+      setCorrReason('');
+    } catch (err) {
+      setActionError(extractApiErrorMessage(err, 'Failed to submit correction request.'));
+    }
   }
 
   if (!user) {
@@ -149,22 +248,16 @@ export default function AttendancePage() {
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                disabled={!canCheckIn}
-                onClick={() => handleAction('IN')}
+                disabled={isMutating}
+                onClick={handleOpenScanner}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-[13px] font-medium text-[#FFFFFF] bg-[#244C68] hover:bg-[#193B52] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 <LogIn className="w-4 h-4" />
-                {isMutating && canCheckIn ? 'Recording...' : 'Check In'}
-              </button>
-
-              <button
-                type="button"
-                disabled={!canCheckOut}
-                onClick={() => handleAction('OUT')}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-[13px] font-medium text-[#18212F] bg-[#FFFFFF] border border-[#E5E8EC] hover:bg-[#F6F7F8] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                <LogOut className="w-4 h-4" />
-                {isMutating && canCheckOut ? 'Recording...' : 'Check Out'}
+                {isMutating
+                  ? 'Verifying...'
+                  : nextEventType === 'IN'
+                    ? 'Scan Office QR (Check In)'
+                    : 'Scan Office QR (Check Out)'}
               </button>
             </div>
           </div>
@@ -337,7 +430,8 @@ export default function AttendancePage() {
                     <th className="py-2.5 pr-4">First Entry</th>
                     <th className="py-2.5 pr-4">Latest Exit</th>
                     <th className="py-2.5 pr-4">Sessions</th>
-                    <th className="py-2.5">Worked Duration</th>
+                    <th className="py-2.5 pr-4">Worked Duration</th>
+                    <th className="py-2.5">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E8EC] text-[13px]">
@@ -365,10 +459,25 @@ export default function AttendancePage() {
                         <td className="py-3 pr-4 text-[#687385] tabular-nums">
                           {sessionCount}
                         </td>
-                        <td className="py-3 text-[#18212F] tabular-nums whitespace-nowrap">
+                        <td className="py-3 pr-4 text-[#18212F] tabular-nums whitespace-nowrap">
                           {row.totalWorkedMinutes > 0
                             ? formatMinutes(row.totalWorkedMinutes)
                             : '—'}
+                        </td>
+                        <td className="py-3 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCorrectionTarget({
+                                attendanceId: row.id,
+                                dateLabel: formatDate(row.attendanceDate),
+                                dateIso: row.attendanceDate.slice(0, 10),
+                              })
+                            }
+                            className="text-[12px] font-medium text-[#244C68] hover:underline"
+                          >
+                            Request Correction
+                          </button>
                         </td>
                       </tr>
                     );
@@ -379,6 +488,76 @@ export default function AttendancePage() {
           )}
         </section>
       </div>
+
+      {qrModalType && (
+        <QrScannerModal
+          eventType={qrModalType}
+          isSubmitting={isMutating}
+          onScanSuccess={submitQrToken}
+          onClose={() => setQrModalType(null)}
+        />
+      )}
+
+      {correctionTarget && (
+        <div className="fixed inset-0 z-50 bg-[#18212F]/40 flex items-center justify-center p-4">
+          <div className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-lg w-full max-w-md p-5 space-y-4">
+            <h3 className="text-[16px] font-semibold text-[#18212F]">
+              Request Attendance Correction ({correctionTarget.dateLabel})
+            </h3>
+            <form onSubmit={handleCorrectionSubmit} className="space-y-3">
+              <div>
+                <label className="block text-[12px] text-[#687385] mb-1">Event Type</label>
+                <select
+                  value={corrEventType}
+                  onChange={(e) => setCorrEventType(e.target.value as 'IN' | 'OUT')}
+                  className="w-full px-3 py-2 text-[13px] border border-[#E5E8EC] rounded-md bg-[#FFFFFF]"
+                >
+                  <option value="IN">IN (Check In)</option>
+                  <option value="OUT">OUT (Check Out)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[12px] text-[#687385] mb-1">Time (UTC)</label>
+                <input
+                  type="time"
+                  required
+                  value={corrTime}
+                  onChange={(e) => setCorrTime(e.target.value)}
+                  className="w-full px-3 py-2 text-[13px] border border-[#E5E8EC] rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] text-[#687385] mb-1">Reason</label>
+                <textarea
+                  required
+                  minLength={5}
+                  rows={3}
+                  placeholder="Explain why this correction is needed..."
+                  value={corrReason}
+                  onChange={(e) => setCorrReason(e.target.value)}
+                  className="w-full px-3 py-2 text-[13px] border border-[#E5E8EC] rounded-md"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCorrectionTarget(null)}
+                  className="px-3.5 py-2 text-[13px] font-medium border border-[#E5E8EC] rounded-md"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingCorrection}
+                  className="px-4 py-2 text-[13px] font-medium bg-[#244C68] text-[#FFFFFF] rounded-md hover:bg-[#193B52] disabled:opacity-50"
+                >
+                  {isSubmittingCorrection ? 'Submitting...' : 'Submit Request'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }
