@@ -33,7 +33,7 @@ const NAV_ITEMS: NavItem[] = [
     icon: Building2,
     roles: ['admin', 'hr_manager', 'department_manager'],
   },
-  { label: 'Attendance', href: '#attendance', icon: Clock },
+  { label: 'Attendance', href: '/attendance', icon: Clock },
   { label: 'Approvals', href: '#approvals', icon: CheckSquare },
   { label: 'Audit Logs', href: '#audit', icon: Activity },
   { label: 'AI Assistant', href: '#assistant', icon: Bot },
