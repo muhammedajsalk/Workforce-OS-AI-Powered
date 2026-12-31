@@ -209,6 +209,114 @@ export const attendanceApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['Attendance'],
     }),
+    submitCorrectionRequest: builder.mutation<
+      { data: CorrectionRequestRecord },
+      {
+        attendanceId: string;
+        requestedEventType: AttendanceEventType;
+        requestedOccurredAt: string;
+        reason: string;
+      }
+    >({
+      query: (body) => ({
+        url: '/api/v1/attendance/correction-requests',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['Attendance'],
+    }),
+    verifyQrScan: builder.mutation<
+      RecordAttendanceEventResponse,
+      {
+        qrToken: string;
+        eventType: AttendanceEventType;
+        latitude?: number;
+        longitude?: number;
+        deviceFingerprint?: string;
+        deviceName?: string;
+      }
+    >({
+      query: (body) => ({
+        url: '/api/v1/attendance/verify-scan',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['Attendance'],
+    }),
+    issueQrToken: builder.mutation<{ token: string; expiresAt: string }, { officeId?: string } | void>({
+      query: (body) => ({
+        url: '/api/v1/attendance/security/qr-token',
+        method: 'POST',
+        body: body ?? {},
+      }),
+      transformResponse: (res: { data: { token: string; expiresAt: string } }) => res.data,
+    }),
+    listGeofences: builder.query<
+      { id: string; name: string; latitude: number; longitude: number; radiusMeters: number; isActive: boolean }[],
+      void
+    >({
+      query: () => '/api/v1/attendance/security/geofences',
+      transformResponse: (res: { data: { id: string; name: string; latitude: number; longitude: number; radiusMeters: number; isActive: boolean }[] }) => res.data,
+      providesTags: ['Attendance'],
+    }),
+    createGeofence: builder.mutation<
+      unknown,
+      { name: string; latitude: number; longitude: number; radiusMeters: number }
+    >({
+      query: (body) => ({
+        url: '/api/v1/attendance/security/geofences',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['Attendance'],
+    }),
+    listDevices: builder.query<
+      {
+        id: string;
+        deviceFingerprint: string;
+        deviceName: string | null;
+        isApproved: boolean;
+        lastSeenAt: string;
+        employee: { employeeCode: string; firstName: string; lastName: string };
+      }[],
+      void
+    >({
+      query: () => '/api/v1/attendance/security/devices',
+      transformResponse: (res: { data: { id: string; deviceFingerprint: string; deviceName: string | null; isApproved: boolean; lastSeenAt: string; employee: { employeeCode: string; firstName: string; lastName: string } }[] }) => res.data,
+      providesTags: ['Attendance'],
+    }),
+    updateDeviceApproval: builder.mutation<unknown, { id: string; isApproved: boolean }>({
+      query: ({ id, isApproved }) => ({
+        url: `/api/v1/attendance/security/devices/${id}`,
+        method: 'PATCH',
+        body: { isApproved },
+      }),
+      invalidatesTags: ['Attendance'],
+    }),
+    listSecurityFlags: builder.query<
+      {
+        id: string;
+        flagType: string;
+        severity: string;
+        status: 'PENDING' | 'REVIEWED' | 'DISMISSED';
+        details?: Record<string, unknown> | null;
+        createdAt: string;
+        employee: { employeeCode: string; firstName: string; lastName: string };
+      }[],
+      void
+    >({
+      query: () => '/api/v1/attendance/security/flags',
+      transformResponse: (res: { data: { id: string; flagType: string; severity: string; status: 'PENDING' | 'REVIEWED' | 'DISMISSED'; details?: Record<string, unknown> | null; createdAt: string; employee: { employeeCode: string; firstName: string; lastName: string } }[] }) => res.data,
+      providesTags: ['Attendance'],
+    }),
+    reviewSecurityFlag: builder.mutation<unknown, { id: string; status: 'REVIEWED' | 'DISMISSED' }>({
+      query: ({ id, status }) => ({
+        url: `/api/v1/attendance/security/flags/${id}/review`,
+        method: 'POST',
+        body: { status },
+      }),
+      invalidatesTags: ['Attendance'],
+    }),
   }),
 });
 
@@ -222,4 +330,13 @@ export const {
   useListDepartmentAttendanceQuery,
   useListDepartmentCorrectionRequestsQuery,
   useDecideDepartmentCorrectionRequestMutation,
+  useSubmitCorrectionRequestMutation,
+  useVerifyQrScanMutation,
+  useIssueQrTokenMutation,
+  useListGeofencesQuery,
+  useCreateGeofenceMutation,
+  useListDevicesQuery,
+  useUpdateDeviceApprovalMutation,
+  useListSecurityFlagsQuery,
+  useReviewSecurityFlagMutation,
 } = attendanceApi;

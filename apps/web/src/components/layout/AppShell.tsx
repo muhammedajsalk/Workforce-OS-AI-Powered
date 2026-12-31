@@ -46,6 +46,18 @@ const NAV_ITEMS: NavItem[] = [
     icon: Users,
     roles: ['admin', 'hr_manager'],
   },
+  {
+    label: 'Shifts & Policies',
+    href: '/shifts',
+    icon: Clock,
+    roles: ['admin', 'hr_manager'],
+  },
+  {
+    label: 'QR & Security',
+    href: '/attendance/security',
+    icon: CheckSquare,
+    roles: ['admin', 'hr_manager'],
+  },
   { label: 'Approvals', href: '#approvals', icon: CheckSquare },
   { label: 'Audit Logs', href: '#audit', icon: Activity },
   { label: 'AI Assistant', href: '#assistant', icon: Bot },
