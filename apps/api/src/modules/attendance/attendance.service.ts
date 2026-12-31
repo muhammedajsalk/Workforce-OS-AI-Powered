@@ -2,7 +2,14 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { logger } from '../../config/logger.js';
 import { AppError } from '../../utils/app-error.js';
-import { GetMyAttendanceQuery } from './attendance.schema.js';
+import { calculateAttendanceSummary } from './attendance.calculator.js';
+import {
+  CreateCorrectionRequestInput,
+  DecideCorrectionRequestInput,
+  GetMyAttendanceQuery,
+  ListAllAttendanceQuery,
+  ListCorrectionRequestsQuery,
+} from './attendance.schema.js';
 import {
   AttendanceEventType,
   AttendanceState,
@@ -227,5 +234,237 @@ export async function getMyAttendance(
       },
     },
     orderBy: { attendanceDate: 'desc' },
+  });
+}
+
+export async function listAllAttendance(query: ListAllAttendanceQuery) {
+  const dateFilter: Prisma.DateTimeFilter = {};
+  if (query.from) dateFilter.gte = new Date(`${query.from}T00:00:00.000Z`);
+  if (query.to) dateFilter.lte = new Date(`${query.to}T00:00:00.000Z`);
+
+  const where: Prisma.AttendanceWhereInput = {
+    ...(query.from || query.to ? { attendanceDate: dateFilter } : {}),
+    ...(query.state ? { currentState: query.state } : {}),
+    ...(query.missingCheckOut === 'true' ? { currentState: 'CHECKED_IN' } : {}),
+    ...(query.departmentId || query.search
+      ? {
+          employee: {
+            ...(query.departmentId ? { departmentId: query.departmentId } : {}),
+            ...(query.search
+              ? {
+                  OR: [
+                    { firstName: { contains: query.search, mode: 'insensitive' } },
+                    { lastName: { contains: query.search, mode: 'insensitive' } },
+                    { employeeCode: { contains: query.search, mode: 'insensitive' } },
+                    { email: { contains: query.search, mode: 'insensitive' } },
+                  ],
+                }
+              : {}),
+          },
+        }
+      : {}),
+  };
+
+  return prisma.attendance.findMany({
+    where,
+    include: {
+      employee: {
+        select: {
+          id: true,
+          employeeCode: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          department: { select: { id: true, name: true, code: true } },
+        },
+      },
+      events: { orderBy: { occurredAt: 'asc' } },
+    },
+    orderBy: [{ attendanceDate: 'desc' }, { updatedAt: 'desc' }],
+    take: 200,
+  });
+}
+
+export async function createCorrectionRequest(
+  actor: AttendanceActor,
+  input: CreateCorrectionRequestInput,
+) {
+  if (!actor.employeeId) {
+    throw new AppError('Employee profile is required', 403, 'FORBIDDEN');
+  }
+
+  const attendance = await prisma.attendance.findUnique({
+    where: { id: input.attendanceId },
+  });
+  if (!attendance || attendance.employeeId !== actor.employeeId) {
+    throw new AppError('Attendance record not found', 404, 'ATTENDANCE_NOT_FOUND');
+  }
+
+  const originalValue = {
+    currentState: attendance.currentState,
+    firstCheckInAt: attendance.firstCheckInAt,
+    lastCheckOutAt: attendance.lastCheckOutAt,
+    totalWorkedMinutes: attendance.totalWorkedMinutes,
+  };
+
+  return prisma.$transaction(async (tx) => {
+    const request = await tx.attendanceCorrectionRequest.create({
+      data: {
+        attendanceId: attendance.id,
+        employeeId: actor.employeeId!,
+        requestedEventType: input.requestedEventType,
+        requestedOccurredAt: new Date(input.requestedOccurredAt),
+        reason: input.reason,
+        originalValue,
+      },
+    });
+
+    await tx.attendanceAuditLog.create({
+      data: {
+        attendanceId: attendance.id,
+        actorUserId: actor.userId,
+        action: 'CORRECTION_REQUESTED',
+        reason: input.reason,
+        originalValue,
+      },
+    });
+
+    return request;
+  });
+}
+
+export async function listCorrectionRequests(query: ListCorrectionRequestsQuery) {
+  return prisma.attendanceCorrectionRequest.findMany({
+    where: query.status ? { status: query.status } : undefined,
+    include: {
+      employee: {
+        select: { id: true, employeeCode: true, firstName: true, lastName: true },
+      },
+      attendance: {
+        select: { id: true, attendanceDate: true, currentState: true },
+      },
+      reviewedBy: {
+        select: { id: true, email: true, role: true },
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 100,
+  });
+}
+
+export async function decideCorrectionRequest(
+  actor: AttendanceActor,
+  id: string,
+  input: DecideCorrectionRequestInput,
+) {
+  return prisma.$transaction(async (tx) => {
+    const reqRecord = await tx.attendanceCorrectionRequest.findUnique({
+      where: { id },
+      include: { attendance: { include: { events: { orderBy: { occurredAt: 'asc' } } } } },
+    });
+
+    if (!reqRecord) {
+      throw new AppError('Correction request not found', 404, 'CORRECTION_NOT_FOUND');
+    }
+    if (reqRecord.status !== 'PENDING') {
+      throw new AppError('Correction request has already been reviewed', 409, 'ALREADY_REVIEWED');
+    }
+
+    const originalValue = {
+      currentState: reqRecord.attendance.currentState,
+      firstCheckInAt: reqRecord.attendance.firstCheckInAt,
+      lastCheckOutAt: reqRecord.attendance.lastCheckOutAt,
+      totalWorkedMinutes: reqRecord.attendance.totalWorkedMinutes,
+    };
+
+    let correctedValue: Prisma.InputJsonValue | undefined;
+
+    if (input.decision === 'APPROVED') {
+      // Preserve original events: append new immutable AttendanceEvent
+      const newEvent = await tx.attendanceEvent.create({
+        data: {
+          attendanceId: reqRecord.attendanceId,
+          employeeId: reqRecord.employeeId,
+          eventType: reqRecord.requestedEventType,
+          occurredAt: reqRecord.requestedOccurredAt,
+        },
+      });
+
+      const allEvents = [...reqRecord.attendance.events, newEvent].map((e) => ({
+        eventType: e.eventType as AttendanceEventType,
+        occurredAt: e.occurredAt,
+      }));
+
+      const summary = calculateAttendanceSummary({
+        attendanceDate: reqRecord.attendance.attendanceDate,
+        events: allEvents,
+      });
+
+      const nextState: AttendanceState = summary.hasIncompleteSession
+        ? 'CHECKED_IN'
+        : summary.sessionCount > 0
+          ? 'CHECKED_OUT'
+          : 'NOT_CHECKED_IN';
+
+      const updatedAttendance = await tx.attendance.update({
+        where: { id: reqRecord.attendanceId },
+        data: {
+          currentState: nextState,
+          firstCheckInAt: summary.firstCheckInAt,
+          lastCheckOutAt: summary.lastCheckOutAt,
+          totalWorkedMinutes: summary.totalWorkingMinutes,
+          version: { increment: 1 },
+        },
+      });
+
+      correctedValue = {
+        currentState: updatedAttendance.currentState,
+        firstCheckInAt: updatedAttendance.firstCheckInAt,
+        lastCheckOutAt: updatedAttendance.lastCheckOutAt,
+        totalWorkedMinutes: updatedAttendance.totalWorkedMinutes,
+      };
+    }
+
+    const updatedRequest = await tx.attendanceCorrectionRequest.update({
+      where: { id },
+      data: {
+        status: input.decision,
+        reviewedByUserId: actor.userId,
+        reviewComment: input.reviewComment ?? null,
+        reviewedAt: new Date(),
+        originalValue,
+        ...(correctedValue ? { correctedValue } : {}),
+      },
+    });
+
+    await tx.attendanceAuditLog.create({
+      data: {
+        attendanceId: reqRecord.attendanceId,
+        actorUserId: actor.userId,
+        action: input.decision === 'APPROVED' ? 'CORRECTION_APPROVED' : 'CORRECTION_REJECTED',
+        reason: input.reviewComment || reqRecord.reason,
+        originalValue,
+        ...(correctedValue ? { correctedValue } : {}),
+      },
+    });
+
+    return updatedRequest;
+  });
+}
+
+export async function listAttendanceAuditLogs() {
+  return prisma.attendanceAuditLog.findMany({
+    include: {
+      actor: { select: { id: true, email: true, role: true } },
+      attendance: {
+        select: {
+          id: true,
+          attendanceDate: true,
+          employee: { select: { employeeCode: true, firstName: true, lastName: true } },
+        },
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 100,
   });
 }

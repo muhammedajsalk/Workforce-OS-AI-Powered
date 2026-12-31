@@ -1,6 +1,18 @@
 import { NextFunction, Request, Response } from 'express';
-import { GetMyAttendanceQuery } from './attendance.schema.js';
-import { getMyAttendance, recordAttendanceEvent } from './attendance.service.js';
+import {
+  GetMyAttendanceQuery,
+  ListAllAttendanceQuery,
+  ListCorrectionRequestsQuery,
+} from './attendance.schema.js';
+import {
+  createCorrectionRequest,
+  decideCorrectionRequest,
+  getMyAttendance,
+  listAllAttendance,
+  listAttendanceAuditLogs,
+  listCorrectionRequests,
+  recordAttendanceEvent,
+} from './attendance.service.js';
 
 export async function createAttendanceEventHandler(
   req: Request,
@@ -77,6 +89,78 @@ export async function getMyAttendanceHandler(
       req.query as GetMyAttendanceQuery,
     );
     res.status(200).json({ data: records });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function listAllAttendanceHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const records = await listAllAttendance(req.query as ListAllAttendanceQuery);
+    res.status(200).json({ data: records });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function createCorrectionRequestHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const data = await createCorrectionRequest(
+      { userId: req.user!.id, employeeId: req.user!.employeeId, role: req.user!.role },
+      req.body,
+    );
+    res.status(201).json({ data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function listCorrectionRequestsHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const data = await listCorrectionRequests(req.query as ListCorrectionRequestsQuery);
+    res.status(200).json({ data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function decideCorrectionRequestHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const data = await decideCorrectionRequest(
+      { userId: req.user!.id, employeeId: req.user!.employeeId, role: req.user!.role },
+      String(req.params.id),
+      req.body,
+    );
+    res.status(200).json({ data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function listAttendanceAuditHandler(
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const data = await listAttendanceAuditLogs();
+    res.status(200).json({ data });
   } catch (error) {
     next(error);
   }
