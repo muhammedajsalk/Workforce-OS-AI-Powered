@@ -468,3 +468,136 @@ export async function listAttendanceAuditLogs() {
     take: 100,
   });
 }
+
+export async function listDepartmentAttendance(
+  departmentId: string | undefined,
+  query: ListAllAttendanceQuery,
+) {
+  if (!departmentId) {
+    throw new AppError('Department assignment is required', 403, 'FORBIDDEN');
+  }
+
+  const dateFilter: Prisma.DateTimeFilter = {};
+  if (query.from) dateFilter.gte = new Date(`${query.from}T00:00:00.000Z`);
+  if (query.to) dateFilter.lte = new Date(`${query.to}T00:00:00.000Z`);
+
+  const [teamSize, records] = await Promise.all([
+    prisma.employee.count({
+      where: { departmentId, status: 'active' },
+    }),
+    prisma.attendance.findMany({
+      where: {
+        ...(query.from || query.to ? { attendanceDate: dateFilter } : {}),
+        ...(query.state ? { currentState: query.state } : {}),
+        ...(query.missingCheckOut === 'true' ? { currentState: 'CHECKED_IN' } : {}),
+        employee: {
+          departmentId,
+          ...(query.search
+            ? {
+                OR: [
+                  { firstName: { contains: query.search, mode: 'insensitive' } },
+                  { lastName: { contains: query.search, mode: 'insensitive' } },
+                  { employeeCode: { contains: query.search, mode: 'insensitive' } },
+                ],
+              }
+            : {}),
+        },
+      },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            employeeCode: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+          },
+        },
+        events: { orderBy: { occurredAt: 'asc' } },
+      },
+      orderBy: [{ attendanceDate: 'desc' }, { updatedAt: 'desc' }],
+      take: 200,
+    }),
+  ]);
+
+  const presentCount = records.filter(
+    (r) => r.currentState === 'CHECKED_IN' || r.currentState === 'CHECKED_OUT',
+  ).length;
+  const incompleteCount = records.filter((r) => r.currentState === 'CHECKED_IN').length;
+  const absentCount = Math.max(0, teamSize - presentCount);
+
+  return {
+    summary: {
+      teamSize,
+      presentCount,
+      absentCount,
+      incompleteCount,
+    },
+    records,
+  };
+}
+
+export async function listDepartmentCorrectionRequests(
+  departmentId: string | undefined,
+  query: ListCorrectionRequestsQuery,
+) {
+  if (!departmentId) {
+    throw new AppError('Department assignment is required', 403, 'FORBIDDEN');
+  }
+
+  return prisma.attendanceCorrectionRequest.findMany({
+    where: {
+      ...(query.status ? { status: query.status } : {}),
+      employee: { departmentId },
+    },
+    include: {
+      employee: {
+        select: { id: true, employeeCode: true, firstName: true, lastName: true },
+      },
+      attendance: {
+        select: { id: true, attendanceDate: true, currentState: true },
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 100,
+  });
+}
+
+export async function decideDepartmentCorrectionRequest(
+  actor: AttendanceActor & { departmentId?: string },
+  id: string,
+  input: DecideCorrectionRequestInput,
+) {
+  if (!actor.departmentId) {
+    throw new AppError('Department assignment is required', 403, 'FORBIDDEN');
+  }
+
+  const reqRecord = await prisma.attendanceCorrectionRequest.findUnique({
+    where: { id },
+    include: { employee: { select: { departmentId: true } } },
+  });
+
+  if (!reqRecord) {
+    throw new AppError('Correction request not found', 404, 'CORRECTION_NOT_FOUND');
+  }
+
+  if (reqRecord.employee.departmentId !== actor.departmentId) {
+    logger.warn(
+      {
+        event: 'attendance.security_failure',
+        reason: 'CROSS_DEPARTMENT_CORRECTION_ATTEMPT',
+        userId: actor.userId,
+        actorDepartmentId: actor.departmentId,
+        targetDepartmentId: reqRecord.employee.departmentId,
+      },
+      'Blocked cross-department correction approval attempt',
+    );
+    throw new AppError(
+      'You are not authorized to review correction requests outside your department',
+      403,
+      'FORBIDDEN',
+    );
+  }
+
+  return decideCorrectionRequest(actor, id, input);
+}

@@ -1,279 +1,210 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   Clock,
   Users,
   XCircle,
 } from 'lucide-react';
-
-type MemberStatus = 'Present' | 'Late' | 'Absent' | 'On Leave';
-
-interface TeamMemberRow {
-  id: string;
-  name: string;
-  title: string;
-  checkIn: string;
-  checkOut: string;
-  status: MemberStatus;
-}
-
-interface TeamTrendPoint {
-  day: string;
-  rate: number;
-}
-
-interface TeamApprovalItem {
-  id: string;
-  member: string;
-  type: 'Attendance Correction' | 'Leave Request';
-  detail: string;
-  submittedAt: string;
-}
-
-const ASSIGNED_DEPARTMENT = 'Engineering';
-
-const TEAM_KPIS = {
-  teamSize: 24,
-  presentToday: 21,
-  absentToday: 2,
-  lateArrivals: 1,
-};
-
-const TEAM_TREND: TeamTrendPoint[] = [
-  { day: 'Mon', rate: 91.7 },
-  { day: 'Tue', rate: 95.8 },
-  { day: 'Wed', rate: 91.7 },
-  { day: 'Thu', rate: 95.8 },
-  { day: 'Fri', rate: 87.5 },
-  { day: 'Sat', rate: 91.7 },
-  { day: 'Today', rate: 87.5 },
-];
-
-const TEAM_MEMBERS: TeamMemberRow[] = [
-  { id: 'EMP-101', name: 'Aisha Khan', title: 'Senior Backend Engineer', checkIn: '08:54 AM', checkOut: '—', status: 'Present' },
-  { id: 'EMP-104', name: 'Rohan Kulkarni', title: 'Frontend Engineer', checkIn: '09:42 AM', checkOut: '—', status: 'Late' },
-  { id: 'EMP-109', name: 'Divya Nair', title: 'QA Engineer', checkIn: '09:02 AM', checkOut: '—', status: 'Present' },
-  { id: 'EMP-112', name: 'Karthik Rao', title: 'Platform Engineer', checkIn: '—', checkOut: '—', status: 'On Leave' },
-  { id: 'EMP-115', name: 'Sneha Patel', title: 'Software Engineer', checkIn: '—', checkOut: '—', status: 'Absent' },
-];
-
-const TEAM_APPROVALS: TeamApprovalItem[] = [
-  {
-    id: 'APR-301',
-    member: 'Aisha Khan',
-    type: 'Attendance Correction',
-    detail: 'Missed punch on 26 Dec (09:00 AM)',
-    submittedAt: '25 mins ago',
-  },
-  {
-    id: 'APR-302',
-    member: 'Divya Nair',
-    type: 'Leave Request',
-    detail: 'Casual leave · 30 Dec (1 day)',
-    submittedAt: '2 hours ago',
-  },
-];
-
-function getStatusBadgeClass(status: MemberStatus): string {
-  switch (status) {
-    case 'Present':
-      return 'bg-[#EEF7F3] text-[#18845B] border-[#CBE5D8]';
-    case 'Late':
-      return 'bg-[#FEF7EC] text-[#B7791F] border-[#F3DFC1]';
-    case 'Absent':
-      return 'bg-[#FDF4F4] text-[#C44545] border-[#EBCACA]';
-    case 'On Leave':
-      return 'bg-[#F6F7F8] text-[#687385] border-[#E5E8EC]';
-  }
-}
+import {
+  useListDepartmentAttendanceQuery,
+  useListDepartmentCorrectionRequestsQuery,
+} from '@/features/attendance/attendance.api';
+import {
+  formatDate,
+  formatTime,
+  getTodayUtcDateString,
+} from '@/features/attendance/attendance.utils';
 
 export function DepartmentManagerDashboard() {
-  const attendanceRate = ((TEAM_KPIS.presentToday / TEAM_KPIS.teamSize) * 100).toFixed(1);
+  const todayUtc = getTodayUtcDateString();
+
+  const { data, isLoading } = useListDepartmentAttendanceQuery({
+    from: todayUtc,
+    to: todayUtc,
+  });
+
+  const { data: corrections } = useListDepartmentCorrectionRequestsQuery({
+    status: 'PENDING',
+  });
+
+  const summary = data?.summary ?? {
+    teamSize: 0,
+    presentCount: 0,
+    absentCount: 0,
+    incompleteCount: 0,
+  };
+  const records = data?.records ?? [];
+  const pendingCorrections = corrections ?? [];
+  const teamRate =
+    summary.teamSize > 0
+      ? Math.round((summary.presentCount / summary.teamSize) * 1000) / 10
+      : 0;
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="inline-flex items-center gap-2 text-[12px] font-medium text-[#244C68] mb-1">
-            <span>Assigned Department: {ASSIGNED_DEPARTMENT}</span>
-          </div>
-          <h2 className="text-[24px] leading-[1.25] font-semibold text-[#18212F]">
+          <h2 className="text-[20px] font-semibold text-[#18212F]">
             Team Attendance Overview
           </h2>
-          <p className="text-[13px] text-[#687385] mt-1">
-            Daily attendance status, trend, and pending approvals for {ASSIGNED_DEPARTMENT}.
+          <p className="text-[13px] text-[#687385]">
+            Live daily attendance status and pending approvals for your assigned department.
           </p>
         </div>
-        <div className="text-[12px] text-[#687385] tabular-nums">
-          Today&apos;s team rate:{' '}
-          <span className="font-semibold text-[#18212F]">{attendanceRate}%</span>
+        <div className="flex items-center gap-4">
+          <span className="text-[13px] text-[#687385]">
+            Today&apos;s team rate:{' '}
+            <strong className="font-semibold text-[#18212F]">{teamRate}%</strong>
+          </span>
+          <Link
+            href="/attendance/department"
+            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#244C68] hover:text-[#193B52]"
+          >
+            Open Team Attendance
+            <ArrowRight className="w-4 h-4" />
+          </Link>
         </div>
       </div>
 
-      {/* KPI Cards */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-[10px] p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] font-medium text-[#687385]">Team Size</span>
-            <Users className="w-4 h-4 text-[#244C68]" />
+      {/* KPI Row */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-lg p-4">
+          <div className="flex items-center justify-between text-[#687385] text-[12px]">
+            <span>Team Size</span>
+            <Users className="w-4 h-4" />
           </div>
-          <p className="mt-3 text-[28px] font-semibold text-[#18212F] tabular-nums">
-            {TEAM_KPIS.teamSize}
+          <p className="mt-2 text-[22px] font-semibold text-[#18212F]">
+            {isLoading ? '...' : summary.teamSize}
           </p>
-          <p className="mt-1 text-[12px] text-[#687385]">{ASSIGNED_DEPARTMENT} members</p>
+          <p className="mt-1 text-[12px] text-[#687385]">Active department members</p>
         </div>
 
-        <div className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-[10px] p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] font-medium text-[#687385]">Present Today</span>
+        <div className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-lg p-4">
+          <div className="flex items-center justify-between text-[#687385] text-[12px]">
+            <span>Present Today</span>
             <CheckCircle2 className="w-4 h-4 text-[#18845B]" />
           </div>
-          <p className="mt-3 text-[28px] font-semibold text-[#18212F] tabular-nums">
-            {TEAM_KPIS.presentToday}
+          <p className="mt-2 text-[22px] font-semibold text-[#18212F]">
+            {isLoading ? '...' : summary.presentCount}
           </p>
-          <p className="mt-1 text-[12px] text-[#18845B] tabular-nums">
-            {attendanceRate}% checked in
-          </p>
+          <p className="mt-1 text-[12px] text-[#18845B]">{teamRate}% checked in</p>
         </div>
 
-        <div className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-[10px] p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] font-medium text-[#687385]">Absent Today</span>
+        <div className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-lg p-4">
+          <div className="flex items-center justify-between text-[#687385] text-[12px]">
+            <span>Absent Today</span>
             <XCircle className="w-4 h-4 text-[#C44545]" />
           </div>
-          <p className="mt-3 text-[28px] font-semibold text-[#18212F] tabular-nums">
-            {TEAM_KPIS.absentToday}
+          <p className="mt-2 text-[22px] font-semibold text-[#18212F]">
+            {isLoading ? '...' : summary.absentCount}
           </p>
-          <p className="mt-1 text-[12px] text-[#687385]">1 on leave, 1 unscheduled</p>
+          <p className="mt-1 text-[12px] text-[#687385]">Not checked in today</p>
         </div>
 
-        <div className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-[10px] p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] font-medium text-[#687385]">Late Arrivals</span>
+        <div className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-lg p-4">
+          <div className="flex items-center justify-between text-[#687385] text-[12px]">
+            <span>Incomplete Sessions</span>
             <Clock className="w-4 h-4 text-[#B7791F]" />
           </div>
-          <p className="mt-3 text-[28px] font-semibold text-[#18212F] tabular-nums">
-            {TEAM_KPIS.lateArrivals}
+          <p className="mt-2 text-[22px] font-semibold text-[#18212F]">
+            {isLoading ? '...' : summary.incompleteCount}
           </p>
-          <p className="mt-1 text-[12px] text-[#B7791F]">Past 09:15 AM threshold</p>
+          <p className="mt-1 text-[12px] text-[#B7791F]">Currently checked in</p>
         </div>
       </section>
 
-      {/* Team Attendance Trend + Pending Team Approvals */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-6 bg-[#FFFFFF] border border-[#E5E8EC] rounded-[10px] p-5 flex flex-col justify-between">
+      {/* Pending Approvals */}
+      <section className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-lg p-5">
+        <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-[15px] font-semibold text-[#18212F]">Team Attendance Trend</h3>
-            <p className="text-[12px] text-[#687385] mt-0.5">
-              7-day attendance rate for {ASSIGNED_DEPARTMENT} (%)
+            <h3 className="text-[16px] font-semibold text-[#18212F]">
+              Pending Team Approvals
+            </h3>
+            <p className="text-[12px] text-[#687385]">
+              Attendance correction requests awaiting your review
             </p>
           </div>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[12px] font-medium bg-[#FEF7EC] text-[#B7791F] border border-[#F3DFC1]">
+            <AlertTriangle className="w-3.5 h-3.5" />
+            {pendingCorrections.length} pending
+          </span>
+        </div>
 
-          <div className="mt-6 h-[190px] flex items-end gap-3 pt-4 border-t border-[#E5E8EC]">
-            {TEAM_TREND.map((point) => (
-              <div
-                key={point.day}
-                className="flex-1 flex flex-col items-center gap-2 h-full justify-end"
-              >
-                <span className="text-[11px] font-medium text-[#18212F] tabular-nums">
-                  {point.rate.toFixed(0)}%
-                </span>
-                <div className="w-full max-w-[32px] bg-[#F6F7F8] rounded-[6px] h-[120px] flex items-end overflow-hidden border border-[#E5E8EC]">
-                  <div
-                    className="w-full bg-[#244C68] rounded-t-[4px]"
-                    style={{ height: `${Math.max(10, Math.min(100, point.rate))}%` }}
-                    title={`${point.day}: ${point.rate}%`}
-                  />
+        {pendingCorrections.length === 0 ? (
+          <p className="mt-4 text-[13px] text-[#687385]">
+            No pending correction requests for your department.
+          </p>
+        ) : (
+          <div className="mt-4 divide-y divide-[#E5E8EC]">
+            {pendingCorrections.slice(0, 5).map((item) => (
+              <div key={item.id} className="py-3 flex items-center justify-between text-[13px]">
+                <div>
+                  <span className="font-medium text-[#18212F]">
+                    {item.employee.firstName} {item.employee.lastName}
+                  </span>{' '}
+                  <span className="text-[#687385]">· Attendance Correction</span>
+                  <p className="text-[12px] text-[#687385]">
+                    {formatDate(item.attendance.attendanceDate)} · {item.requestedEventType} at{' '}
+                    {formatTime(item.requestedOccurredAt)} — {item.reason}
+                  </p>
                 </div>
-                <span className="text-[11px] text-[#687385]">{point.day}</span>
+                <Link
+                  href="/attendance/department"
+                  className="text-[12px] font-medium text-[#244C68] hover:underline"
+                >
+                  Review
+                </Link>
               </div>
             ))}
           </div>
-        </div>
-
-        <div className="lg:col-span-6 bg-[#FFFFFF] border border-[#E5E8EC] rounded-[10px] overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E5E8EC] flex items-center justify-between">
-            <div>
-              <h3 className="text-[15px] font-semibold text-[#18212F]">Pending Team Approvals</h3>
-              <p className="text-[12px] text-[#687385] mt-0.5">
-                Requests from {ASSIGNED_DEPARTMENT} awaiting your review
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-[12px] font-medium bg-[#FEF7EC] text-[#B7791F] border border-[#F3DFC1] tabular-nums">
-              <AlertTriangle className="w-3 h-3" />
-              {TEAM_APPROVALS.length} pending
-            </span>
-          </div>
-
-          <ul className="divide-y divide-[#E5E8EC]">
-            {TEAM_APPROVALS.map((item) => (
-              <li key={item.id} className="px-5 py-3.5 flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-[13px] font-medium text-[#18212F]">
-                    {item.member}{' '}
-                    <span className="font-normal text-[#687385]">· {item.type}</span>
-                  </p>
-                  <p className="text-[12px] text-[#687385] mt-0.5">{item.detail}</p>
-                </div>
-                <span className="text-[12px] text-[#687385] tabular-nums shrink-0">
-                  {item.submittedAt}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        )}
       </section>
 
-      {/* Today's Team Attendance & Member Status */}
-      <section className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-[10px] overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E5E8EC]">
-          <h3 className="text-[15px] font-semibold text-[#18212F]">
-            Today&apos;s Team Attendance &amp; Member Status
-          </h3>
-          <p className="text-[12px] text-[#687385] mt-0.5">
-            Live check-in and status for {ASSIGNED_DEPARTMENT} team members
+      {/* Today's Team Attendance */}
+      <section className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-lg p-5">
+        <h3 className="text-[16px] font-semibold text-[#18212F]">
+          Today&apos;s Team Attendance &amp; Member Status
+        </h3>
+        {isLoading ? (
+          <p className="mt-3 text-[13px] text-[#687385]">Loading team status...</p>
+        ) : records.length === 0 ? (
+          <p className="mt-3 text-[13px] text-[#687385]">
+            No team members have checked in today yet.
           </p>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-[#E5E8EC] bg-[#F6F7F8] text-[12px] font-medium text-[#687385]">
-                <th className="py-2.5 px-4">Employee</th>
-                <th className="py-2.5 px-3">Role</th>
-                <th className="py-2.5 px-3">Check-in</th>
-                <th className="py-2.5 px-3">Check-out</th>
-                <th className="py-2.5 px-4 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E5E8EC] text-[13px]">
-              {TEAM_MEMBERS.map((member) => (
-                <tr key={member.id} className="hover:bg-[#F6F7F8]/60">
-                  <td className="py-3 px-4 font-medium text-[#18212F]">
-                    {member.name}{' '}
-                    <span className="text-[12px] font-normal text-[#687385]">({member.id})</span>
-                  </td>
-                  <td className="py-3 px-3 text-[#687385]">{member.title}</td>
-                  <td className="py-3 px-3 tabular-nums text-[#18212F]">{member.checkIn}</td>
-                  <td className="py-3 px-3 tabular-nums text-[#687385]">{member.checkOut}</td>
-                  <td className="py-3 px-4 text-right">
-                    <span
-                      className={`inline-block px-2.5 py-0.5 rounded-[6px] text-[12px] font-medium border ${getStatusBadgeClass(
-                        member.status,
-                      )}`}
-                    >
-                      {member.status}
-                    </span>
-                  </td>
+        ) : (
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-left border-collapse text-[13px]">
+              <thead>
+                <tr className="border-b border-[#E5E8EC] text-[12px] font-medium text-[#687385]">
+                  <th className="py-2.5 pr-4">Employee</th>
+                  <th className="py-2.5 pr-4">Check-in</th>
+                  <th className="py-2.5 pr-4">Check-out</th>
+                  <th className="py-2.5">Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-[#E5E8EC]">
+                {records.map((row) => (
+                  <tr key={row.id}>
+                    <td className="py-3 pr-4 font-medium text-[#18212F]">
+                      {row.employee.firstName} {row.employee.lastName}{' '}
+                      <span className="text-[#687385] font-normal">
+                        ({row.employee.employeeCode})
+                      </span>
+                    </td>
+                    <td className="py-3 pr-4 tabular-nums">{formatTime(row.firstCheckInAt)}</td>
+                    <td className="py-3 pr-4 tabular-nums">{formatTime(row.lastCheckOutAt)}</td>
+                    <td className="py-3">{row.currentState}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

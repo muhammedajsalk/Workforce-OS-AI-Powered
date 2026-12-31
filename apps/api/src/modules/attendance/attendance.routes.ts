@@ -9,10 +9,13 @@ import {
   createAttendanceEventHandler,
   createCorrectionRequestHandler,
   decideCorrectionRequestHandler,
+  decideDepartmentCorrectionRequestHandler,
   getMyAttendanceHandler,
   listAllAttendanceHandler,
   listAttendanceAuditHandler,
   listCorrectionRequestsHandler,
+  listDepartmentAttendanceHandler,
+  listDepartmentCorrectionRequestsHandler,
 } from './attendance.controller.js';
 import {
   createAttendanceEventSchema,
@@ -88,6 +91,27 @@ router.get(
   '/audit',
   requirePermissions(PERMISSIONS.AUDIT_READ),
   listAttendanceAuditHandler,
+);
+
+router.get(
+  '/department',
+  requirePermissions(PERMISSIONS.ATTENDANCE_READ_DEPARTMENT),
+  validate(listAllAttendanceSchema),
+  listDepartmentAttendanceHandler,
+);
+
+router.get(
+  '/department/correction-requests',
+  requirePermissions(PERMISSIONS.ATTENDANCE_READ_DEPARTMENT, PERMISSIONS.APPROVALS_MANAGE),
+  validate(listCorrectionRequestsSchema),
+  listDepartmentCorrectionRequestsHandler,
+);
+
+router.post(
+  '/department/correction-requests/:id/decision',
+  requirePermissions(PERMISSIONS.ATTENDANCE_READ_DEPARTMENT, PERMISSIONS.APPROVALS_MANAGE),
+  validate(decideCorrectionRequestSchema),
+  decideDepartmentCorrectionRequestHandler,
 );
 
 export default router;

@@ -1,281 +1,212 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
+  AlertCircle,
+  ArrowRight,
   Calendar,
   CheckCircle2,
   Clock,
   LogIn,
   LogOut,
-  XCircle,
 } from 'lucide-react';
+import {
+  AttendanceState,
+  useGetMyAttendanceQuery,
+  useRecordAttendanceEventMutation,
+} from '@/features/attendance/attendance.api';
+import {
+  extractApiErrorMessage,
+  formatDate,
+  formatMinutes,
+  formatTime,
+  getTodayUtcDateString,
+} from '@/features/attendance/attendance.utils';
 
-type AttendanceState = 'not_checked_in' | 'checked_in' | 'checked_out';
-
-interface HistoryRow {
-  date: string;
-  checkIn: string;
-  checkOut: string;
-  hours: string;
-  status: 'Present' | 'Late' | 'Absent';
-}
-
-interface MyRequestItem {
-  id: string;
-  type: 'Leave Request' | 'Attendance Correction';
-  summary: string;
-  status: 'Pending' | 'Approved';
-}
-
-const MONTHLY_SUMMARY = {
-  present: 19,
-  absent: 1,
-  late: 2,
+const STATE_LABELS: Record<AttendanceState, string> = {
+  NOT_CHECKED_IN: 'Not Checked In',
+  CHECKED_IN: 'Checked In',
+  CHECKED_OUT: 'Checked Out',
 };
 
-const ATTENDANCE_HISTORY: HistoryRow[] = [
-  { date: '26 Dec 2026', checkIn: '08:56 AM', checkOut: '05:42 PM', hours: '8h 46m', status: 'Present' },
-  { date: '25 Dec 2026', checkIn: '09:24 AM', checkOut: '06:05 PM', hours: '8h 41m', status: 'Late' },
-  { date: '24 Dec 2026', checkIn: '08:51 AM', checkOut: '05:35 PM', hours: '8h 44m', status: 'Present' },
-  { date: '23 Dec 2026', checkIn: '—', checkOut: '—', hours: '0h 00m', status: 'Absent' },
-  { date: '22 Dec 2026', checkIn: '09:00 AM', checkOut: '05:48 PM', hours: '8h 48m', status: 'Present' },
-];
-
-const MY_REQUESTS: MyRequestItem[] = [
-  {
-    id: 'REQ-401',
-    type: 'Attendance Correction',
-    summary: '25 Dec · Client call delayed check-in',
-    status: 'Pending',
-  },
-  {
-    id: 'REQ-398',
-    type: 'Leave Request',
-    summary: '23 Dec · Sick leave (1 day)',
-    status: 'Approved',
-  },
-];
-
-function formatCurrentTime(): string {
-  return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
 export function EmployeeDashboard() {
-  const [attendanceState, setAttendanceState] = useState<AttendanceState>('not_checked_in');
-  const [checkInTime, setCheckInTime] = useState<string>('—');
-  const [checkOutTime, setCheckOutTime] = useState<string>('—');
+  const todayUtc = getTodayUtcDateString();
+  const monthPrefix = todayUtc.slice(0, 7); // YYYY-MM
 
-  function handleCheckIn() {
-    setCheckInTime(formatCurrentTime());
-    setAttendanceState('checked_in');
+  const { data: allRecords, isLoading } = useGetMyAttendanceQuery();
+  const [recordEvent, { isLoading: isMutating }] = useRecordAttendanceEventMutation();
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const records = allRecords ?? [];
+  const todayRecord = useMemo(
+    () => records.find((r) => r.attendanceDate.slice(0, 10) === todayUtc) ?? null,
+    [records, todayUtc],
+  );
+
+  const monthRecords = useMemo(
+    () => records.filter((r) => r.attendanceDate.slice(0, 7) === monthPrefix),
+    [records, monthPrefix],
+  );
+
+  const currentState: AttendanceState = todayRecord?.currentState ?? 'NOT_CHECKED_IN';
+  const canCheckIn = currentState !== 'CHECKED_IN' && !isMutating;
+  const canCheckOut = currentState === 'CHECKED_IN' && !isMutating;
+
+  const totalMonthMinutes = useMemo(
+    () => monthRecords.reduce((sum, r) => sum + (r.totalWorkedMinutes || 0), 0),
+    [monthRecords],
+  );
+
+  async function handleAction(eventType: 'IN' | 'OUT') {
+    setActionError(null);
+    try {
+      await recordEvent({ eventType }).unwrap();
+    } catch (err) {
+      setActionError(extractApiErrorMessage(err, 'Failed to record attendance event.'));
+    }
   }
-
-  function handleCheckOut() {
-    setCheckOutTime(formatCurrentTime());
-    setAttendanceState('checked_out');
-  }
-
-  const statusLabel =
-    attendanceState === 'checked_in'
-      ? 'Checked In'
-      : attendanceState === 'checked_out'
-        ? 'Checked Out'
-        : 'Not Checked In';
-
-  const statusBadgeClass =
-    attendanceState === 'checked_in'
-      ? 'bg-[#EEF7F3] text-[#18845B] border-[#CBE5D8]'
-      : attendanceState === 'checked_out'
-        ? 'bg-[#F6F7F8] text-[#18212F] border-[#E5E8EC]'
-        : 'bg-[#FEF7EC] text-[#B7791F] border-[#F3DFC1]';
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h2 className="text-[24px] leading-[1.25] font-semibold text-[#18212F]">
-          My Attendance
-        </h2>
-        <p className="text-[13px] text-[#687385] mt-1">
-          Check in for today, review your monthly summary, and track your requests.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-[20px] font-semibold text-[#18212F]">My Attendance</h2>
+          <p className="text-[13px] text-[#687385]">
+            Check in for today and review your live attendance history.
+          </p>
+        </div>
+        <Link
+          href="/attendance"
+          className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#244C68] hover:text-[#193B52]"
+        >
+          Full Attendance View
+          <ArrowRight className="w-4 h-4" />
+        </Link>
       </div>
 
-      {/* Today's Attendance & Check-In / Check-Out */}
-      <section className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-[10px] p-5 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      {/* Today's Status Card */}
+      <section className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-lg p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2.5">
-              <h3 className="text-[16px] font-semibold text-[#18212F]">Today&apos;s Status</h3>
-              <span
-                className={`px-2.5 py-0.5 rounded-[6px] text-[12px] font-medium border ${statusBadgeClass}`}
-              >
-                {statusLabel}
+              <span className="text-[14px] font-medium text-[#18212F]">Today&apos;s Status</span>
+              <span className="px-2.5 py-0.5 rounded text-[12px] font-medium bg-[#F6F7F8] text-[#18212F] border border-[#E5E8EC]">
+                {STATE_LABELS[currentState]}
               </span>
             </div>
-
-            <div className="mt-3 flex flex-wrap items-center gap-6 text-[13px]">
-              <div>
-                <span className="text-[#687385]">Check-in: </span>
-                <span className="font-medium text-[#18212F] tabular-nums">{checkInTime}</span>
-              </div>
-              <div>
-                <span className="text-[#687385]">Check-out: </span>
-                <span className="font-medium text-[#18212F] tabular-nums">{checkOutTime}</span>
-              </div>
-            </div>
+            <p className="mt-1.5 text-[13px] text-[#687385]">
+              Check-in: {formatTime(todayRecord?.firstCheckInAt)} · Check-out:{' '}
+              {formatTime(todayRecord?.lastCheckOutAt)}
+            </p>
           </div>
 
           <div className="flex items-center gap-2.5">
-            {attendanceState === 'not_checked_in' && (
-              <button
-                type="button"
-                onClick={handleCheckIn}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#244C68] hover:bg-[#193B52] text-[#FFFFFF] text-[14px] font-medium rounded-[7px] transition-colors"
-              >
-                <LogIn className="w-4 h-4" />
-                <span>Check In</span>
-              </button>
-            )}
-
-            {attendanceState === 'checked_in' && (
-              <button
-                type="button"
-                onClick={handleCheckOut}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#244C68] hover:bg-[#193B52] text-[#FFFFFF] text-[14px] font-medium rounded-[7px] transition-colors"
-              >
-                <LogOut className="w-4 h-4" />
-                <span>Check Out</span>
-              </button>
-            )}
-
-            {attendanceState === 'checked_out' && (
-              <span className="text-[13px] font-medium text-[#18845B] inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4" />
-                Completed for today
-              </span>
-            )}
+            <button
+              type="button"
+              disabled={!canCheckIn}
+              onClick={() => handleAction('IN')}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-[13px] font-medium bg-[#244C68] text-[#FFFFFF] hover:bg-[#193B52] disabled:opacity-50"
+            >
+              <LogIn className="w-4 h-4" />
+              Check In
+            </button>
+            <button
+              type="button"
+              disabled={!canCheckOut}
+              onClick={() => handleAction('OUT')}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-[13px] font-medium bg-[#FFFFFF] text-[#18212F] border border-[#E5E8EC] hover:bg-[#F6F7F8] disabled:opacity-50"
+            >
+              <LogOut className="w-4 h-4" />
+              Check Out
+            </button>
           </div>
         </div>
+
+        {actionError && (
+          <div className="mt-3 flex items-center gap-2 px-3 py-2 rounded-md bg-[#FDF4F4] border border-[#EBCACA] text-[#C44545] text-[13px]">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+        )}
       </section>
 
       {/* Monthly Summary */}
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-[10px] p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] font-medium text-[#687385]">Present (This Month)</span>
+        <div className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-lg p-4">
+          <div className="flex items-center justify-between text-[#687385] text-[12px]">
+            <span>Days Attended (This Month)</span>
             <CheckCircle2 className="w-4 h-4 text-[#18845B]" />
           </div>
-          <p className="mt-3 text-[28px] font-semibold text-[#18212F] tabular-nums">
-            {MONTHLY_SUMMARY.present}
+          <p className="mt-2 text-[22px] font-semibold text-[#18212F]">
+            {isLoading ? '...' : monthRecords.length}
           </p>
-          <p className="mt-1 text-[12px] text-[#687385]">Days attended</p>
         </div>
 
-        <div className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-[10px] p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] font-medium text-[#687385]">Absent (This Month)</span>
-            <XCircle className="w-4 h-4 text-[#C44545]" />
+        <div className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-lg p-4">
+          <div className="flex items-center justify-between text-[#687385] text-[12px]">
+            <span>Total Hours (This Month)</span>
+            <Clock className="w-4 h-4 text-[#244C68]" />
           </div>
-          <p className="mt-3 text-[28px] font-semibold text-[#18212F] tabular-nums">
-            {MONTHLY_SUMMARY.absent}
+          <p className="mt-2 text-[22px] font-semibold text-[#18212F]">
+            {isLoading ? '...' : formatMinutes(totalMonthMinutes)}
           </p>
-          <p className="mt-1 text-[12px] text-[#687385]">Includes approved leave</p>
         </div>
 
-        <div className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-[10px] p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] font-medium text-[#687385]">Late (This Month)</span>
-            <Clock className="w-4 h-4 text-[#B7791F]" />
+        <div className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-lg p-4">
+          <div className="flex items-center justify-between text-[#687385] text-[12px]">
+            <span>Today&apos;s Worked Duration</span>
+            <Calendar className="w-4 h-4 text-[#687385]" />
           </div>
-          <p className="mt-3 text-[28px] font-semibold text-[#18212F] tabular-nums">
-            {MONTHLY_SUMMARY.late}
+          <p className="mt-2 text-[22px] font-semibold text-[#18212F]">
+            {isLoading
+              ? '...'
+              : todayRecord?.totalWorkedMinutes
+                ? formatMinutes(todayRecord.totalWorkedMinutes)
+                : '—'}
           </p>
-          <p className="mt-1 text-[12px] text-[#B7791F]">Past 09:15 AM threshold</p>
         </div>
       </section>
 
-      {/* Personal Attendance History + My Requests */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-7 bg-[#FFFFFF] border border-[#E5E8EC] rounded-[10px] overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E5E8EC] flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-[#244C68]" />
-            <div>
-              <h3 className="text-[15px] font-semibold text-[#18212F]">
-                Personal Attendance History
-              </h3>
-              <p className="text-[12px] text-[#687385]">Recent daily check-ins and hours</p>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+      {/* Recent Personal Attendance History */}
+      <section className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-lg p-5">
+        <h3 className="text-[16px] font-semibold text-[#18212F]">
+          Personal Attendance History
+        </h3>
+        {isLoading ? (
+          <p className="mt-3 text-[13px] text-[#687385]">Loading attendance history...</p>
+        ) : records.length === 0 ? (
+          <p className="mt-3 text-[13px] text-[#687385]">No attendance records found.</p>
+        ) : (
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-left border-collapse text-[13px]">
               <thead>
-                <tr className="border-b border-[#E5E8EC] bg-[#F6F7F8] text-[12px] font-medium text-[#687385]">
-                  <th className="py-2.5 px-4">Date</th>
-                  <th className="py-2.5 px-3">Check-in</th>
-                  <th className="py-2.5 px-3">Check-out</th>
-                  <th className="py-2.5 px-3">Hours</th>
-                  <th className="py-2.5 px-4 text-right">Status</th>
+                <tr className="border-b border-[#E5E8EC] text-[12px] font-medium text-[#687385]">
+                  <th className="py-2.5 pr-4">Date</th>
+                  <th className="py-2.5 pr-4">Check-in</th>
+                  <th className="py-2.5 pr-4">Check-out</th>
+                  <th className="py-2.5 pr-4">Hours</th>
+                  <th className="py-2.5">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E5E8EC] text-[13px]">
-                {ATTENDANCE_HISTORY.map((row) => (
-                  <tr key={row.date} className="hover:bg-[#F6F7F8]/60">
-                    <td className="py-3 px-4 font-medium text-[#18212F] tabular-nums">{row.date}</td>
-                    <td className="py-3 px-3 tabular-nums text-[#18212F]">{row.checkIn}</td>
-                    <td className="py-3 px-3 tabular-nums text-[#687385]">{row.checkOut}</td>
-                    <td className="py-3 px-3 tabular-nums text-[#687385]">{row.hours}</td>
-                    <td className="py-3 px-4 text-right">
-                      <span
-                        className={`inline-block px-2.5 py-0.5 rounded-[6px] text-[12px] font-medium border ${
-                          row.status === 'Present'
-                            ? 'bg-[#EEF7F3] text-[#18845B] border-[#CBE5D8]'
-                            : row.status === 'Late'
-                              ? 'bg-[#FEF7EC] text-[#B7791F] border-[#F3DFC1]'
-                              : 'bg-[#FDF4F4] text-[#C44545] border-[#EBCACA]'
-                        }`}
-                      >
-                        {row.status}
-                      </span>
+              <tbody className="divide-y divide-[#E5E8EC]">
+                {records.slice(0, 7).map((row) => (
+                  <tr key={row.id}>
+                    <td className="py-3 pr-4 font-medium text-[#18212F]">
+                      {formatDate(row.attendanceDate)}
                     </td>
+                    <td className="py-3 pr-4 tabular-nums">{formatTime(row.firstCheckInAt)}</td>
+                    <td className="py-3 pr-4 tabular-nums">{formatTime(row.lastCheckOutAt)}</td>
+                    <td className="py-3 pr-4 tabular-nums">
+                      {row.totalWorkedMinutes > 0 ? formatMinutes(row.totalWorkedMinutes) : '—'}
+                    </td>
+                    <td className="py-3">{STATE_LABELS[row.currentState]}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
-
-        <div className="lg:col-span-5 bg-[#FFFFFF] border border-[#E5E8EC] rounded-[10px] overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E5E8EC]">
-            <h3 className="text-[15px] font-semibold text-[#18212F]">
-              My Leave &amp; Correction Requests
-            </h3>
-            <p className="text-[12px] text-[#687385] mt-0.5">
-              Status of your submitted requests
-            </p>
-          </div>
-
-          <ul className="divide-y divide-[#E5E8EC]">
-            {MY_REQUESTS.map((req) => (
-              <li key={req.id} className="px-5 py-3.5 flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-[13px] font-medium text-[#18212F]">{req.type}</p>
-                  <p className="text-[12px] text-[#687385] mt-0.5">{req.summary}</p>
-                </div>
-                <span
-                  className={`px-2.5 py-0.5 rounded-[6px] text-[12px] font-medium border shrink-0 ${
-                    req.status === 'Approved'
-                      ? 'bg-[#EEF7F3] text-[#18845B] border-[#CBE5D8]'
-                      : 'bg-[#FEF7EC] text-[#B7791F] border-[#F3DFC1]'
-                  }`}
-                >
-                  {req.status}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        )}
       </section>
     </div>
   );
