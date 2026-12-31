@@ -98,6 +98,17 @@ export const shiftsApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['Attendance'],
     }),
+    assignShift: builder.mutation<
+      unknown,
+      { employeeId: string; shiftId: string; effectiveFrom: string; effectiveTo?: string | null }
+    >({
+      query: (body) => ({
+        url: '/api/v1/shifts/assignments',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['Attendance'],
+    }),
   }),
 });
 
@@ -109,4 +120,5 @@ export const {
   useListHolidaysQuery,
   useCreateHolidayMutation,
   useDeleteHolidayMutation,
+  useAssignShiftMutation,
 } = shiftsApi;
