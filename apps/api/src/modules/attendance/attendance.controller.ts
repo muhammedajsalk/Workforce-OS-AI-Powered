@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from 'express';
+import { AttendanceReportQuery, getAttendanceReport } from './attendance.reports.js';
 import {
   GetMyAttendanceQuery,
   ListAllAttendanceQuery,
@@ -311,6 +312,23 @@ export async function reviewSecurityFlagHandler(req: Request, res: Response, nex
         req.body.status,
       ),
     });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getAttendanceReportHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await getAttendanceReport(
+      {
+        userId: req.user!.id,
+        role: req.user!.role,
+        employeeId: req.user!.employeeId,
+        departmentId: req.user!.departmentId,
+      },
+      req.query as AttendanceReportQuery,
+    );
+    res.status(200).json({ data });
   } catch (error) {
     next(error);
   }
