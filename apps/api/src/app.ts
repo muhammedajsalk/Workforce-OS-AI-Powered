@@ -8,6 +8,7 @@ import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
 import authRoutes from './modules/auth/auth.routes.js';
+import attendanceRoutes from './modules/attendance/attendance.routes.js';
 import departmentRoutes from './modules/departments/department.routes.js';
 import employeeRoutes from './modules/employees/employee.routes.js';
 
@@ -45,6 +46,7 @@ app.get('/health', async (_req: Request, res: Response) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/v1/attendance', attendanceRoutes);
 app.use('/api/departments', departmentRoutes);
 app.use('/api/employees', employeeRoutes);
 
