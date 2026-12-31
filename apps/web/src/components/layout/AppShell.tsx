@@ -34,6 +34,18 @@ const NAV_ITEMS: NavItem[] = [
     roles: ['admin', 'hr_manager', 'department_manager'],
   },
   { label: 'Attendance', href: '/attendance', icon: Clock },
+  {
+    label: 'Team Attendance',
+    href: '/attendance/department',
+    icon: Users,
+    roles: ['department_manager'],
+  },
+  {
+    label: 'Attendance Admin',
+    href: '/attendance/manage',
+    icon: Users,
+    roles: ['admin', 'hr_manager'],
+  },
   { label: 'Approvals', href: '#approvals', icon: CheckSquare },
   { label: 'Audit Logs', href: '#audit', icon: Activity },
   { label: 'AI Assistant', href: '#assistant', icon: Bot },

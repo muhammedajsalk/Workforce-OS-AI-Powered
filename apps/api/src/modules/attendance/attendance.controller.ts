@@ -7,10 +7,13 @@ import {
 import {
   createCorrectionRequest,
   decideCorrectionRequest,
+  decideDepartmentCorrectionRequest,
   getMyAttendance,
   listAllAttendance,
   listAttendanceAuditLogs,
   listCorrectionRequests,
+  listDepartmentAttendance,
+  listDepartmentCorrectionRequests,
   recordAttendanceEvent,
 } from './attendance.service.js';
 
@@ -160,6 +163,60 @@ export async function listAttendanceAuditHandler(
 ): Promise<void> {
   try {
     const data = await listAttendanceAuditLogs();
+    res.status(200).json({ data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function listDepartmentAttendanceHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const data = await listDepartmentAttendance(
+      req.user!.departmentId,
+      req.query as ListAllAttendanceQuery,
+    );
+    res.status(200).json({ data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function listDepartmentCorrectionRequestsHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const data = await listDepartmentCorrectionRequests(
+      req.user!.departmentId,
+      req.query as ListCorrectionRequestsQuery,
+    );
+    res.status(200).json({ data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function decideDepartmentCorrectionRequestHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const data = await decideDepartmentCorrectionRequest(
+      {
+        userId: req.user!.id,
+        employeeId: req.user!.employeeId,
+        role: req.user!.role,
+        departmentId: req.user!.departmentId,
+      },
+      String(req.params.id),
+      req.body,
+    );
     res.status(200).json({ data });
   } catch (error) {
     next(error);

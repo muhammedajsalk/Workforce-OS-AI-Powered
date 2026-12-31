@@ -153,6 +153,62 @@ export const attendanceApi = baseApi.injectEndpoints({
       transformResponse: (response: { data: AttendanceAuditRecord[] }) => response.data,
       providesTags: ['Attendance'],
     }),
+    listDepartmentAttendance: builder.query<
+      {
+        summary: {
+          teamSize: number;
+          presentCount: number;
+          absentCount: number;
+          incompleteCount: number;
+        };
+        records: OrgAttendanceRecord[];
+      },
+      ListAllAttendanceParams | void
+    >({
+      query: (params) => {
+        const search = new URLSearchParams();
+        if (params?.from) search.set('from', params.from);
+        if (params?.to) search.set('to', params.to);
+        if (params?.search) search.set('search', params.search);
+        if (params?.missingCheckOut) search.set('missingCheckOut', 'true');
+        const qs = search.toString();
+        return `/api/v1/attendance/department${qs ? `?${qs}` : ''}`;
+      },
+      transformResponse: (response: {
+        data: {
+          summary: {
+            teamSize: number;
+            presentCount: number;
+            absentCount: number;
+            incompleteCount: number;
+          };
+          records: OrgAttendanceRecord[];
+        };
+      }) => response.data,
+      providesTags: ['Attendance'],
+    }),
+    listDepartmentCorrectionRequests: builder.query<
+      CorrectionRequestRecord[],
+      { status?: string } | void
+    >({
+      query: (params) => {
+        const qs = params?.status ? `?status=${params.status}` : '';
+        return `/api/v1/attendance/department/correction-requests${qs}`;
+      },
+      transformResponse: (response: { data: CorrectionRequestRecord[] }) => response.data,
+      providesTags: ['Attendance'],
+    }),
+    decideDepartmentCorrectionRequest: builder.mutation<
+      { data: CorrectionRequestRecord },
+      { id: string; decision: 'APPROVED' | 'REJECTED'; reviewComment?: string }
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/api/v1/attendance/department/correction-requests/${id}/decision`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['Attendance'],
+    }),
   }),
 });
 
@@ -163,4 +219,7 @@ export const {
   useListCorrectionRequestsQuery,
   useDecideCorrectionRequestMutation,
   useListAttendanceAuditQuery,
+  useListDepartmentAttendanceQuery,
+  useListDepartmentCorrectionRequestsQuery,
+  useDecideDepartmentCorrectionRequestMutation,
 } = attendanceApi;
