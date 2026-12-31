@@ -7,6 +7,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useLogoutMutation } from '@/features/auth/auth.api';
 import { extractApiErrorMessage, formatDate } from '@/features/attendance/attendance.utils';
 import {
+  useAssignShiftMutation,
   useCreateHolidayMutation,
   useCreateShiftMutation,
   useDeleteHolidayMutation,
@@ -15,6 +16,7 @@ import {
   useListShiftsQuery,
   useUpdateOrgSettingsMutation,
 } from '@/features/shifts/shifts.api';
+import { useListEmployeesQuery } from '@/features/employees/employees.api';
 import { useAppSelector } from '@/store/hooks';
 
 export default function ShiftsPage() {
@@ -41,6 +43,16 @@ export default function ShiftsPage() {
   const [createShift, { isLoading: isCreatingShift }] = useCreateShiftMutation();
   const [createHoliday, { isLoading: isCreatingHoliday }] = useCreateHolidayMutation();
   const [deleteHoliday] = useDeleteHolidayMutation();
+  const [assignShift, { isLoading: isAssigning }] = useAssignShiftMutation();
+  const { data: employeesData } = useListEmployeesQuery(
+    { page: 1, limit: 100 },
+    { skip: !isAuthorized },
+  );
+
+  const [assignEmployeeId, setAssignEmployeeId] = useState('');
+  const [assignShiftId, setAssignShiftId] = useState('');
+  const [effectiveFrom, setEffectiveFrom] = useState('');
+  const [effectiveTo, setEffectiveTo] = useState('');
 
   const [timezone, setTimezone] = useState('UTC');
   const [shiftName, setShiftName] = useState('');
@@ -110,6 +122,27 @@ export default function ShiftsPage() {
       setFeedback('Company holiday added.');
     } catch (err) {
       setErrorMsg(extractApiErrorMessage(err, 'Failed to add holiday.'));
+    }
+  }
+
+  async function handleAssignShift(e: React.FormEvent) {
+    e.preventDefault();
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      await assignShift({
+        employeeId: assignEmployeeId,
+        shiftId: assignShiftId,
+        effectiveFrom,
+        effectiveTo: effectiveTo || null,
+      }).unwrap();
+      setAssignEmployeeId('');
+      setAssignShiftId('');
+      setEffectiveFrom('');
+      setEffectiveTo('');
+      setFeedback('Shift assigned to employee successfully.');
+    } catch (err) {
+      setErrorMsg(extractApiErrorMessage(err, 'Failed to assign shift.'));
     }
   }
 
@@ -273,6 +306,59 @@ export default function ShiftsPage() {
               </table>
             </div>
           )}
+        </section>
+
+        {/* Assign Shift to Employee */}
+        <section className="bg-[#FFFFFF] border border-[#E5E8EC] rounded-lg p-5 space-y-4">
+          <h2 className="text-[16px] font-semibold text-[#18212F]">Assign Shift to Employee</h2>
+          <form onSubmit={handleAssignShift} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <select
+              required
+              value={assignEmployeeId}
+              onChange={(e) => setAssignEmployeeId(e.target.value)}
+              className="px-3 py-2 text-[13px] border border-[#E5E8EC] rounded-md bg-[#FFFFFF]"
+            >
+              <option value="">Select Employee</option>
+              {employeesData?.items?.map((emp) => (
+                <option key={emp.id} value={emp.id}>
+                  {emp.firstName} {emp.lastName} ({emp.employeeCode})
+                </option>
+              ))}
+            </select>
+            <select
+              required
+              value={assignShiftId}
+              onChange={(e) => setAssignShiftId(e.target.value)}
+              className="px-3 py-2 text-[13px] border border-[#E5E8EC] rounded-md bg-[#FFFFFF]"
+            >
+              <option value="">Select Shift</option>
+              {shifts?.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.startTime}–{s.endTime})
+                </option>
+              ))}
+            </select>
+            <input
+              type="date"
+              required
+              value={effectiveFrom}
+              onChange={(e) => setEffectiveFrom(e.target.value)}
+              className="px-3 py-2 text-[13px] border border-[#E5E8EC] rounded-md"
+            />
+            <input
+              type="date"
+              value={effectiveTo}
+              onChange={(e) => setEffectiveTo(e.target.value)}
+              className="px-3 py-2 text-[13px] border border-[#E5E8EC] rounded-md"
+            />
+            <button
+              type="submit"
+              disabled={isAssigning}
+              className="px-4 py-2 rounded-md text-[13px] font-medium bg-[#244C68] text-[#FFFFFF] hover:bg-[#193B52] disabled:opacity-50"
+            >
+              {isAssigning ? 'Assigning...' : 'Assign Shift'}
+            </button>
+          </form>
         </section>
 
         {/* Company Holidays */}
